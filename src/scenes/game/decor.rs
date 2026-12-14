@@ -3,7 +3,7 @@
 //! The normal-zone backdrop is a screen-fixed sky: over a long Casual or
 //! Normal stretch nothing in it moved, which is most of why minute forty
 //! looked like minute four. These are planets, a moon, a galaxy, satellites
-//! and wrecks — and, rarely, an oddity: a UFO, a space whale, a drifting
+//! and wrecks — and, rarely, an oddity: a UFO, a drifting
 //! astronaut, a rubber duck — that slide past with camera parallax.
 //!
 //! SPARSE by design: a piece every ~25-45 s of travel, never more than
@@ -69,13 +69,11 @@ pub const DECOR_KINDS: &[DecorKind] = &[
     DecorKind { name: "satellite", png: png!("satellite"), size: (170.0, 240.0), parallax: 0.22, weight: 7, drift: (-1.3, 0.06), spin: 0.08, tilt: 0.0, bob: false, rare: false, tint: NEAR },
     DecorKind { name: "derelict", png: png!("derelict"), size: (220.0, 320.0), parallax: 0.2, weight: 5, drift: (-1.0, 0.1), spin: 0.03, tilt: -8.0, bob: false, rare: false, tint: MID },
     DecorKind { name: "asteroids", png: png!("asteroids"), size: (200.0, 300.0), parallax: 0.2, weight: 7, drift: (-1.1, 0.04), spin: 0.06, tilt: 0.0, bob: false, rare: false, tint: MID },
-    DecorKind { name: "space buoy", png: png!("buoy"), size: (130.0, 180.0), parallax: 0.24, weight: 3, drift: (-0.7, 0.0), spin: 0.0, tilt: 0.0, bob: true, rare: false, tint: NEAR },
     // Movers: across the sky on their own.
     DecorKind { name: "comet", png: png!("comet"), size: (220.0, 320.0), parallax: 0.15, weight: 5, drift: (7.5, 1.6), spin: 0.0, tilt: 12.0, bob: false, rare: false, tint: NEAR },
     DecorKind { name: "rocket", png: png!("rocket"), size: (150.0, 210.0), parallax: 0.2, weight: 3, drift: (-3.0, -3.2), spin: 0.0, tilt: -43.0, bob: false, rare: false, tint: NEAR },
     // Oddities: rare, and worth pointing out to a friend.
     DecorKind { name: "UFO", png: png!("ufo"), size: (180.0, 240.0), parallax: 0.22, weight: 1, drift: (-2.0, 0.0), spin: 0.0, tilt: 0.0, bob: true, rare: true, tint: NEAR },
-    DecorKind { name: "space whale", png: png!("space_whale"), size: (520.0, 700.0), parallax: 0.1, weight: 1, drift: (-1.2, -0.1), spin: 0.0, tilt: 0.0, bob: true, rare: true, tint: MID },
     DecorKind { name: "astronaut", png: png!("astronaut"), size: (150.0, 200.0), parallax: 0.24, weight: 1, drift: (-0.9, 0.15), spin: 0.35, tilt: 0.0, bob: false, rare: true, tint: NEAR },
     DecorKind { name: "space jellyfish", png: png!("jellyfish"), size: (190.0, 260.0), parallax: 0.2, weight: 1, drift: (-0.7, -0.35), spin: 0.0, tilt: 0.0, bob: true, rare: true, tint: NEAR },
     DecorKind { name: "rubber duck", png: png!("rubber_duck"), size: (120.0, 160.0), parallax: 0.26, weight: 1, drift: (-0.9, 0.08), spin: 0.25, tilt: 0.0, bob: false, rare: true, tint: NEAR },

@@ -885,7 +885,7 @@ pub const BOSS_DARK_BLOOM_STRENGTH:       f32 = 0.85;
 pub const BOSS_DARK_VIGNETTE_STRENGTH:    f32 = 0.72;
 pub const BOSS_DARK_VIGNETTE_RADIUS:      f32 = 0.34;
 pub const BOSS_DARK_VIGNETTE_SOFTNESS:    f32 = 0.30;
-pub const BOSS_DARK_CHROMATIC_ABERRATION: f32 = 3.0;
+pub const BOSS_DARK_CHROMATIC_ABERRATION: f32 = 1.8;
 /// Ambient during the attack. Matches the eclipse's floor so the two events
 /// bottom out at the same darkness and only the framing differs.
 pub const BOSS_DARK_AMBIENT:              f32 = 0.06;
@@ -1356,6 +1356,11 @@ pub const SERPENT_HEAD_SIZE: f32 = 620.0;
 pub const SERPENT_TAIL_SIZE: f32 = 480.0;
 /// The joints between pieces: thickness as a share of the smaller piece.
 pub const SERPENT_LINK_THICKNESS: f32 = 0.30;
+/// Each joint is laid in this many short lengths along the curving spine
+/// (one straight bar cut the corner on every bend), and the pool of joint
+/// objects is sized for every gap in the chain.
+pub const SERPENT_LINK_SUBS: usize = 3;
+pub const SERPENT_LINK_POOL: usize = (SERPENT_SEGMENTS + 1) * SERPENT_LINK_SUBS;
 
 /// Spacing along the body, in px of head-trail arc length.
 ///
@@ -1430,7 +1435,7 @@ pub enum SerpentAct {
 /// Head cruise speed (px/tick). Below the player's momentum cap so the serpent
 /// can always be out-run in a straight line — the threat is the body sweeping
 /// space behind the head, not the head catching you.
-pub const SERPENT_HEAD_SPEED: f32 = 22.0;
+pub const SERPENT_HEAD_SPEED: f32 = 18.0;
 /// How sharply the head can turn (degrees/tick). Low enough that its path is
 /// readable a second ahead, which is what makes the body predictable too.
 pub const SERPENT_TURN_RATE: f32 = 2.4;
@@ -1476,6 +1481,11 @@ pub const SERPENT_KNOCKBACK_TICKS: i32 = 20;
 /// Grace between body contacts. A body this long would otherwise take every
 /// heart in the time it takes to slide off it.
 pub const SERPENT_CONTACT_COOLDOWN: u32 = 45;
+/// After destroying one of the Serpent's sections: how long nothing it does
+/// can hurt the player (1.5 s), and how hard the kill throws them clear
+/// (a normal hit's rebound is `HIT_REBOUND_SPEED`, 30).
+pub const SERPENT_KILL_IMMUNE_TICKS: u32 = 90;
+pub const SERPENT_KILL_BOUNCE: f32 = 48.0;
 
 // ── Roaming ──────────────────────────────────────────────────────────────────
 //
@@ -1606,9 +1616,13 @@ pub const SERPENT_RIFT_SWALLOW_SPEED: f32 = 26.0;
 /// band. The only attack in the fight dodged by ELEVATION rather than by
 /// leaving a circle or getting off a line.
 pub const SERPENT_SWEEP_TICKS: u32 = 190;
-pub const SERPENT_SWEEP_RADIUS: f32 = 2400.0;
 pub const SERPENT_SWEEP_ARC: f32 = 2.2;
 pub const SERPENT_SWEEP_THICKNESS: f32 = 260.0;
+/// The tail sweep swings the body's last pieces (the tail and the three
+/// before it) out as one whip, easing out of the trail and back over this
+/// many ticks. The tail used to fly 2,400 px off the body on a glowing bar.
+pub const SERPENT_WHIP_PIECES: usize = 4;
+pub const SERPENT_WHIP_EASE: u32 = 20;
 
 /// TAIL LAUNCH — the tail detaches, rockets at the player and reattaches. Lost
 /// once the tail is destroyed, so removing it removes an attack.
@@ -1679,7 +1693,8 @@ pub const SERPENT_GAMBIT_PULL: f32 = 1.5;
 pub const SERPENT_GAMBIT_REACT: u32 = 26;
 /// How far in front of the head the player is delivered.
 pub const SERPENT_GAMBIT_DROP: f32 = 900.0;
-pub const SERPENT_DASH_SPEED: f32 = 90.0;
+/// (Was 90, and the cruise 22: slowed by about a fifth on request.)
+pub const SERPENT_DASH_SPEED: f32 = 74.0;
 pub const SERPENT_DASH_TICKS: u32 = 40;
 
 // ── Colossus segmented-boss FSM ──────────────────────────────────────────────
@@ -2130,7 +2145,7 @@ pub const ECLIPSE_BLOOM_STRENGTH: f32 = 0.78;
 pub const ECLIPSE_VIGNETTE_STRENGTH: f32 = 0.55;
 pub const ECLIPSE_VIGNETTE_RADIUS: f32 = 0.45;
 pub const ECLIPSE_VIGNETTE_SOFTNESS: f32 = 0.35;
-pub const ECLIPSE_CHROMATIC_ABERRATION: f32 = 2.0;
+pub const ECLIPSE_CHROMATIC_ABERRATION: f32 = 1.4;
 
 /// Ambient at the darkest point. Multiplicative, so this IS the fraction of its
 /// authored brightness that an unlit sprite keeps: 0.06 leaves obstacles as
@@ -2324,6 +2339,17 @@ pub const BUFF_PLAYER_FX_TINT: (f32, f32, f32, f32) = (0.78, 0.96, 1.0, 1.0);
 pub const BUFF_DURATION_TICKS: u32 = 300;
 /// How many boss projectiles a buff can absorb before it ends early.
 pub const BUFF_ABSORB_MAX: u32 = 3;
+/// The boss power-up orb (`boss/buff_orb.rs`): its size, when it first
+/// appears in a fight, how long after a buff ends it comes back, and how
+/// close the player must be before it drifts to them (and how fast).
+pub const BOSS_ORB_D: f32 = HOOK_R * 2.6;
+pub const BOSS_ORB_FIRST_DELAY: u32 = 300;
+pub const BOSS_ORB_RESPAWN: u32 = 720;
+pub const BOSS_ORB_MAGNET_R: f32 = 1600.0;
+/// It starts at this speed and quickens the closer it gets, to
+/// `BOSS_ORB_MAGNET_MAX` (it crawled in at a flat 18).
+pub const BOSS_ORB_MAGNET_SPEED: f32 = 34.0;
+pub const BOSS_ORB_MAGNET_MAX: f32 = 90.0;
 /// Momentum cap granted while a buff is active (above the normal 56).
 pub const BUFF_MOMENTUM_CAP: f32 = 84.0;
 /// Buff node base colour (cyan — placeholder).
@@ -2756,7 +2782,10 @@ pub const TITAN_ORBIT_RATE: f32 = 0.004;
 /// lengths, because the flare's screen wash and the shelter domes are the
 /// solar system's, driven by the Titan's clock.
 pub const TITAN_CALM_TICKS: u32 = 540;
-pub const TITAN_CALM_TICKS_CORE: u32 = 360;
+/// Each dead vent brings the next flare this much sooner (540, 480, 420,
+/// 360 between flares), and the lone core sooner still.
+pub const TITAN_CALM_PER_VENT: u32 = 60;
+pub const TITAN_CALM_TICKS_CORE: u32 = 240;
 pub const TITAN_KINDLE_TICKS: u32 = FLARE_WARN_TICKS;
 pub const TITAN_FLARE_TICKS: u32 = FLARE_ACTIVE_TICKS;
 pub const TITAN_VENT_TICKS: u32 = 330;
@@ -2785,6 +2814,16 @@ pub const TITAN_WIND: f32 = 0.10;
 /// stays open, cooling.
 pub const TITAN_VENT_IDLE_TICKS: u32 = 140;
 pub const TITAN_CORE_IDLE_TICKS: u32 = 110;
+/// The core alone (every vent dead): it rests half as long, and its
+/// attacks follow each other sooner.
+pub const TITAN_CORE_IDLE_TICKS_ALONE: u32 = 55;
+pub const TITAN_PATTERN_COOLDOWN_ALONE: u32 = 50;
+/// ...and cools for less after each throw (its open window: shorter, but
+/// twice as often), and throws through the vent window as well as the calm.
+pub const TITAN_RECOVER_TICKS_ALONE: u32 = 170;
+/// The Prominence Volley (the lone core, every other throw): two more arcs
+/// either side of the one at the player, this far across.
+pub const TITAN_VOLLEY_SPREAD: f32 = 1500.0;
 pub const TITAN_PATTERN_COOLDOWN: u32 = 120;
 pub const TITAN_ARC_TELEGRAPH_TICKS: u32 = 72;
 pub const TITAN_TELEGRAPH_CLEAR: u32 = 10;
@@ -2810,6 +2849,8 @@ pub const TITAN_HUNT_COOLDOWN: u32 = 95;
 pub const TITAN_PART_INVULN_TICKS: u32 = 60;
 /// Its solar orange (sRGB): name, plasma.
 pub const TITAN_SRGB: (u8, u8, u8) = (255, 150, 40);
+/// The Sun Devourer's colour (its name, its health bar): sun gold.
+pub const DEVOURER_SRGB: (u8, u8, u8) = (255, 196, 70);
 /// Markers (linear): a paler, whiter gold than the house vulnerable colour,
 /// because this boss IS orange; the house shield blue; the house wind-up red.
 pub const TITAN_MARKER_VULNERABLE_RGB: (f32, f32, f32) = (1.0, 0.94, 0.55);

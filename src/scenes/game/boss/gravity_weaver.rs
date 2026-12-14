@@ -215,7 +215,7 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 
     // ── Clocks ─────────────────────────────────────────────────────────────
-    let (px, py, pvx, pvy, buffed) = {
+    let (px, py, pvx, pvy, buffed, hit_dmg) = {
         let mut s = st.lock().unwrap();
         s.boss_entry_ticks = s.boss_entry_ticks.saturating_add(1);
         if s.boss_pattern_cooldown > 0 { s.boss_pattern_cooldown -= 1; }
@@ -231,9 +231,12 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             // the boss's paths, not the player's survival, so hearts stay up.
             s.hearts = s.hearts.max(3);
         }
-        (s.px, s.py, s.vx, s.vy, s.buff_active())
+        (s.px, s.py, s.vx, s.vy, s.buff_active(), crate::scenes::game::boss::common::strike_damage(&s))
     };
-    if check || reach {
+    // REACH_UNBUFFED=1 with the reach check: no forced buff, to prove a fast
+    // unbuffed hit lands.
+    let unbuffed = reach && std::env::var("REACH_UNBUFFED").is_ok();
+    if (check || reach) && !unbuffed {
         c.set_var("debug_force_buff", true);
     }
 
@@ -664,8 +667,11 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let mut s = st.lock().unwrap();
                 s.px = np.0;
                 s.py = np.1;
-                s.vx = 0.0;
-                s.vy = 0.0;
+                // REACH_UNBUFFED: no buff, so the stand-in's hits rest on its
+                // speed alone (`strike_damage`) — it reports the speed it flies.
+                let (vx, vy) = if unbuffed { (dx / d * step, dy / d * step) } else { (0.0, 0.0) };
+                s.vx = vx;
+                s.vy = vy;
                 s.hooked = false;
             }
             if let Some(obj) = c.get_game_object_mut("player") {
@@ -853,7 +859,8 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if let Some(normal) = crate::scenes::game::boss::common::bounce_off_part(
             c, st, f.pos, weaver_part_hit_r(i))
         {
-            if f.weak_open && buffed {
+            // Open: a hit, at any speed, for 1 (see `strike_damage`).
+            if let (true, Some(dmg)) = (f.weak_open, hit_dmg) {
                 let mut landed = false;
                 {
                     let mut s = st.lock().unwrap();
@@ -864,9 +871,9 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                             if reach && p.attack_timer == 1 {
                                 eprintln!("reach: part {i} first hit {} ticks into its window", p.weakpoint_window);
                             }
-                            p.hp -= 1;
+                            p.hp -= dmg;
                             if check {
-                                eprintln!("weaver-check: hit part {i} (hp {} -> {})", p.hp + 1, p.hp);
+                                eprintln!("weaver-check: hit part {i} (hp {} -> {})", p.hp + dmg, p.hp);
                             }
                             if p.hp <= 0 {
                                 p.alive = false;
@@ -908,7 +915,9 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     {
         let mut s = st.lock().unwrap();
         s.boss_hp = boss_total_hp(&s);
-        s.boss_hp_max = s.boss_hp.max(1);
+        // Never lowered mid-fight (lowering it to the current health every
+        // frame kept the bar full whatever was hit): set at the fight's start.
+        s.boss_hp_max = s.boss_hp_max.max(s.boss_hp).max(1);
     }
 
     // ── Win ────────────────────────────────────────────────────────────────

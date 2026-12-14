@@ -127,12 +127,12 @@ fn sky_image() -> Arc<image::RgbaImage> {
 /// The sky's colour at world height `y`.
 fn sky_colour(y: f32) -> [u8; 3] {
     // Stops at WORLD heights: the shop's sky, then the menu's.
-    // Midnight (the MIDNIGHT background's palette): near-black indigo
-    // overhead, deepening to a violet-indigo glow at the horizon.
+    // Indigo: deep indigo overhead (was near-black), richening to a bright
+    // indigo glow at the horizon (was a muted violet).
     let stops: [(f32, [f32; 3]); 6] = [
-        (0.0, [3.0, 2.0, 10.0]), (VH * 0.56, [9.0, 7.0, 26.0]),
-        (MENU_Y, [5.0, 4.0, 16.0]), (MENU_Y + VH * 0.45, [12.0, 9.0, 34.0]),
-        (MENU_Y + VH * 0.78, [28.0, 21.0, 70.0]), (MENU_Y + VH, [70.0, 54.0, 138.0]),
+        (0.0, [4.0, 3.0, 18.0]), (VH * 0.56, [12.0, 8.0, 44.0]),
+        (MENU_Y, [8.0, 6.0, 32.0]), (MENU_Y + VH * 0.45, [20.0, 14.0, 66.0]),
+        (MENU_Y + VH * 0.78, [42.0, 28.0, 128.0]), (MENU_Y + VH, [84.0, 60.0, 200.0]),
     ];
     let t = y.clamp(stops[0].0, stops[5].0);
     let i = stops.iter().position(|s| s.0 >= t).unwrap_or(stops.len() - 1).max(1);
@@ -195,7 +195,7 @@ fn horizon_image() -> Arc<image::RgbaImage> {
         Arc::new(image::RgbaImage::from_fn(w, h, |x, y| {
             let p = full.get_pixel(x, y + top);
             let fade = smooth(0.0, 0.42, y as f32 / h as f32);
-            let tint = [0.34, 0.27, 0.66]; // midnight indigo
+            let tint = [0.30, 0.24, 0.80]; // indigo
             image::Rgba([(p[0] as f32 * tint[0]) as u8, (p[1] as f32 * tint[1]) as u8, (p[2] as f32 * tint[2]) as u8, (fade * 255.0) as u8])
         }))
     }).clone()

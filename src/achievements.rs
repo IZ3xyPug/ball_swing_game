@@ -135,12 +135,11 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     Ach { id: "ninety_nine_lives", name: "Ninety-Nine Lives", desc: "Die 99 times, lifetime.", tier: Tier::Silver, trigger: stat!(|s| s.deaths >= 99) },
     // ── Sightseeing ──
     Ach { id: "seen_duck", name: "Quack in Space", desc: "Spot the rubber duck.", tier: Tier::Secret, trigger: Trigger::Event },
-    Ach { id: "seen_whale", name: "Whale Hello There", desc: "Spot the space whale.", tier: Tier::Secret, trigger: Trigger::Event },
     Ach { id: "seen_ufo", name: "We Come in Peace", desc: "Spot the UFO.", tier: Tier::Secret, trigger: Trigger::Event },
     Ach { id: "seen_astronaut", name: "Spacewalk", desc: "Spot the drifting astronaut.", tier: Tier::Secret, trigger: Trigger::Event },
     Ach { id: "jupiter_poke", name: "Gas Giant Squeeze", desc: "Poke the planet on the menu 20 times.", tier: Tier::Secret, trigger: Trigger::Event },
     Ach { id: "seen_jelly", name: "Jelly Belly", desc: "Spot the space jellyfish.", tier: Tier::Secret, trigger: Trigger::Event },
-    Ach { id: "tourist_trap", name: "Tourist Trap", desc: "Spot all five oddities, lifetime.", tier: Tier::Silver, trigger: stat!(|s| s.rare_seen >= 5) },
+    Ach { id: "tourist_trap", name: "Tourist Trap", desc: "Spot all four oddities, lifetime.", tier: Tier::Silver, trigger: stat!(|s| s.rare_seen >= ODDITIES.len()) },
     Ach { id: "aurora_chaser", name: "Aurora Chaser", desc: "Over the Ice World, swing under the northern lights for a whole display.", tier: Tier::Bronze, trigger: Trigger::Event },
     // ── Economy ──
     Ach { id: "fat_cat", name: "Fat Cat", desc: "Hold 3,000 META at once.", tier: Tier::Silver, trigger: stat!(|s| s.meta >= 3_000) },
@@ -242,7 +241,9 @@ fn stats(run_coins: u64, run_distance: f32) -> Stats {
         meta: p.meta_currency,
         all_upgrades_maxed: all_maxed,
         hooks_grabbed: p.hooks_grabbed + run().grabs,
-        rare_seen: p.rare_seen.len(),
+        // Only the oddities still in the sky: an old save can list the
+        // space whale, which was removed.
+        rare_seen: p.rare_seen.iter().filter(|k| ODDITIES.contains(&k.as_str())).count(),
         daily_streak: p.daily_streak,
         dailies_done: p.dailies_done,
     }
@@ -387,11 +388,13 @@ pub fn on_death(c: &mut Canvas, cause: &str, in_fight: bool, eclipse: bool) {
     check_achievements(c, 0, 0.0);
 }
 
+/// The oddities (rare decor) there are to spot, by `DecorKind::name`.
+pub const ODDITIES: [&str; 4] = ["rubber duck", "UFO", "astronaut", "space jellyfish"];
+
 /// A rare piece of decor came into view (its `DecorKind::name`).
 pub fn on_rare_seen(name: &str) {
     let id = match name {
         "rubber duck" => "seen_duck",
-        "space whale" => "seen_whale",
         "UFO" => "seen_ufo",
         "astronaut" => "seen_astronaut",
         "space jellyfish" => "seen_jelly",
@@ -405,7 +408,7 @@ pub fn on_rare_seen(name: &str) {
     }
     crate::profile::save_profile();
     unlock(id);
-    if stats(0, 0.0).rare_seen >= 5 { unlock("tourist_trap"); }
+    if stats(0, 0.0).rare_seen >= ODDITIES.len() { unlock("tourist_trap"); }
 }
 
 /// A solar flare ended with the player alive.

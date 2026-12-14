@@ -205,7 +205,7 @@ pub(crate) fn tick_boss_forcefield(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 }
 
 pub(crate) fn tick_generators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let (px, py, buffed, boss_pos) = {
+    let (px, py, hit_dmg, boss_pos) = {
         let s = st.lock().unwrap();
         if !s.boss_active || !s.boss_spawned || s.boss_hp <= 0 {
             return;
@@ -213,7 +213,7 @@ pub(crate) fn tick_generators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         (
             s.px,
             s.py,
-            s.buff_active(),
+            crate::scenes::game::boss::common::strike_damage(&s),
             c.get_game_object("boss").map(|o| o.position).unwrap_or((-9999.0, -9999.0)),
         )
     };
@@ -241,9 +241,10 @@ pub(crate) fn tick_generators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             let r = PLAYER_R + BOSS_GENERATOR_R;
             if dx * dx + dy * dy < r * r {
                 // One hit per touch: not again while its hit flash runs.
-                let hit = buffed && flashing.get(i).copied().unwrap_or(0) == 0;
+                // Any touch is a hit, for 1 (`strike_damage`).
+                let hit = hit_dmg.is_some() && flashing.get(i).copied().unwrap_or(0) == 0;
                 touched.push((i, (gx, gy), hit));
-                if hit {
+                for _ in 0..if hit { hit_dmg.unwrap_or(0) } else { 0 } {
                     damaged.push(i);
                 }
                 continue;
@@ -279,13 +280,14 @@ pub(crate) fn tick_generators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let mut s = st.lock().unwrap();
         for &i in &damaged {
             if i < s.boss_generator_hp.len() {
-                s.boss_generator_hp[i] -= 1;
+                let before = s.boss_generator_hp[i];
+                s.boss_generator_hp[i] = (before - 1).max(0);
                 // Every hit registers on the generator itself...
                 if let Some(f) = s.boss_generator_flash.get_mut(i) {
                     *f = GENERATOR_FLASH_TICKS;
                 }
                 // ...and the killing one cuts its line to the shield.
-                if s.boss_generator_hp[i] == 0 {
+                if before > 0 && s.boss_generator_hp[i] == 0 {
                     if let Some(sn) = s.boss_generator_snap.get_mut(i) {
                         *sn = DEVOURER_TETHER_SNAP_TICKS;
                     }
@@ -614,7 +616,7 @@ pub(crate) fn tick_boss_appearance(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let sc = c.virtual_scale();
         if let Some(obj) = c.get_game_object_mut("boss_name_text") {
             obj.set_drawable(Box::new(crate::objects::ui_text_spec(
-                boss_name, &font, 42.0 * sc, Color(200, 60, 220, 255), 1000.0 * sc,
+                boss_name, &font, 42.0 * sc, Color(DEVOURER_SRGB.0, DEVOURER_SRGB.1, DEVOURER_SRGB.2, 255), 1000.0 * sc,
             )));
         }
     }
@@ -971,6 +973,8 @@ pub(crate) fn tick_boss_player_hits_boss(c: &mut Canvas, st: &Arc<Mutex<State>>)
     // ── Buffed weakpoint hit damages the boss; unprotected body contact ─────
     // knocks the player back and disconnects the tether (no boss damage).
     let buffed = s.buff_active();
+    // Read before this touch's bounce rewrites the velocity.
+    let hit_dmg = crate::scenes::game::boss::common::strike_damage(&s);
     let near_weakpoint = BOSS_WEAKPOINT_OFFSETS.iter().any(|(wx, wy)| {
         let wx = bcx + wx;
         let wy = bcy + wy;
@@ -991,9 +995,9 @@ pub(crate) fn tick_boss_player_hits_boss(c: &mut Canvas, st: &Arc<Mutex<State>>)
 
     let mut contact_damage = false;
     let mut hit_boss = false;
-    let (nwx, nwy, did_unhook) = if buffed && near_weakpoint && generators_down {
-        // Buffed weakpoint hit with the forcefield down: damage the boss.
-        s.boss_hp -= 1;
+    let (nwx, nwy, did_unhook) = if let (true, Some(dmg)) = (near_weakpoint && generators_down, hit_dmg) {
+        // A weakpoint hit with the forcefield down: damage (`strike_damage`).
+        s.boss_hp -= dmg;
         s.buff_hit_flash = 20;
         hit_boss = true;
         (nx * 26.0, ny * 26.0, false)

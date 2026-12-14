@@ -339,7 +339,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let bcy = boss_pos.1 + BOSS_SIZE * 0.5;
     drop(s);
 
-    let buffed = { let g = st.lock().unwrap(); g.buff_active() };
+    let (buffed, hit_dmg) = { let g = st.lock().unwrap(); (g.buff_active(), crate::scenes::game::boss::common::strike_damage(&g)) };
     let mut any_alive = false;
 
     // ── Colossus: per-part FSM (Idle → Telegraph → Attack → Recover) ──────
@@ -1136,14 +1136,15 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             if let Some(normal) = crate::scenes::game::boss::common::bounce_off_part(
                 c, st, (sx, sy), hit_r)
             {
-                if !f.shielded && f.weak_open && buffed {
+                // Open and unshielded: a hit, at any speed, for 1 (see `strike_damage`).
+                if let (true, Some(dmg)) = (!f.shielded && f.weak_open, hit_dmg) {
                     let mut landed = false;
                     let mut broke = false;
                     {
                         let mut s = st.lock().unwrap();
                         if s.boss_part_invuln_ticks == 0 {
                             if let Some(p) = s.boss_parts.iter_mut().find(|p| p.id == f.id && p.alive) {
-                                p.hp -= 1;
+                                p.hp -= dmg;
                                 let killed = p.hp <= 0;
                                 broke = killed;
                                 if killed {
@@ -1591,7 +1592,9 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             super::start_phase_cine(&mut s, style, dead.saturating_sub(1).max(1));
         }
         s.boss_hp = boss_total_hp(&s);
-        s.boss_hp_max = s.boss_hp.max(1);
+        // Never lowered mid-fight (lowering it to the current health every
+        // frame kept the bar full whatever was hit): set at the fight's start.
+        s.boss_hp_max = s.boss_hp_max.max(s.boss_hp).max(1);
     }
 
     // Simple shield dome glow while any part is still shielded (the full

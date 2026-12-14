@@ -2526,6 +2526,9 @@ const CREDITS: &[(&str, &[&str])] = &[
     ("SOUND EFFECTS", &["SYNTHESISED FOR THE GAME"]),
     ("PIXEL ART TOOLS", &["PIXELLAB"]),
     ("FONT", &["ORBITRON  -  THE LEAGUE OF MOVEABLE TYPE  (SIL OFL 1.1)"]),
+    // The SKY planets' surfaces (`examples/make_planets_photo.rs`): the
+    // licence asks for this credit.
+    ("PLANET MAPS", &["SOLAR SYSTEM SCOPE  (CC BY 4.0), FROM NASA IMAGERY"]),
     ("ENGINE", &["QUARTZ"]),
     ("AND YOU", &["THANKS FOR PLAYING!"]),
 ];
@@ -2566,9 +2569,15 @@ pub fn build_credits_scene(ctx: &mut Context) -> Scene {
                 let f = crate::objects::shared_font(&font);
                 let mut spans = Vec::new();
                 for (k, (role, names)) in CREDITS.iter().enumerate() {
+                    // A short spacer line between entries: a full blank line
+                    // ran the last entry out of the card once the planet maps
+                    // were credited.
+                    if k > 0 {
+                        spans.push(Span::new("\n".to_string(), 20.0 * s, Some(34.0 * s), f.clone(), Color(0, 0, 0, 0), 0.0));
+                    }
                     spans.push(Span::new(format!("{role}\n"), 36.0 * s, Some(52.0 * s), f.clone(), Color(185, 170, 255, 255), 4.0 * s));
                     let last = k + 1 == CREDITS.len();
-                    let tail = if last { "" } else { "\n\n" };
+                    let tail = if last { "" } else { "\n" };
                     spans.push(Span::new(format!("{}{tail}", names.join("\n")), 50.0 * s, Some(62.0 * s), f.clone(), Color(255, 255, 255, 255), 0.0));
                 }
                 let w = (CREDITS_CARD.0 - CREDITS_PAD * 2.0) * s;

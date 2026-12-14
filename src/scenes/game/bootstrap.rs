@@ -581,6 +581,16 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     flare_overlay.visible = false;
     flare_overlay.layer = 1;
 
+    // The flare's sweeping wall of plasma rides on this (`solar::
+    // draw_flare_overlay`), so it takes this depth: over the play and the
+    // player, under the HUD. Pushed as a free effect it drew over everything,
+    // the hearts and the boss bar included, for as long as it crossed them.
+    let mut flare_wall = GameObject::new_rect(ctx, "flare_wall".into(),
+        Some(Image { shape: ShapeType::Rectangle(0.0, (1.0, 1.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+        (1.0, 1.0), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+    flare_wall.visible = false;
+    flare_wall.layer = 58;
+
     // Instruction banner. The flare has to be readable without audio and
     // without prior knowledge, so the telegraph says what to do, not just that
     // something is happening.
@@ -693,6 +703,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         .with_object("coin_magnet_radius", coin_magnet_radius)
         .with_object("zero_g_overlay",    zero_g_overlay)
         .with_object("flare_overlay",     flare_overlay)
+        .with_object("flare_wall",        flare_wall)
         .with_object("flare_banner",      flare_banner)
         .with_object("eclipse_banner",    eclipse_banner)
         .with_object("coin_icon_anim",    coin_icon_anim)
@@ -1426,7 +1437,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         // The joints between the pieces, behind them: the body reads as one
         // linked machine, while the gaps (the way through a coil) stay open.
         // Scenery only: no collision, not a hook.
-        for i in 0..(SERPENT_SEGMENTS + 1) {
+        for i in 0..SERPENT_LINK_POOL {
             let name = format!("serpent_link_{i}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
                 Some(Image { shape: ShapeType::Rectangle(0.0, (1024.0, 64.0), 0.0), image: crate::images::serpent_link(), color: None }),
@@ -2225,6 +2236,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         boss_name_text.ignore_zoom = true;
         boss_name_text.layer = 102;
         scene = scene.with_object("boss_name_text", boss_name_text);
+        scene = scene.with_object(super::boss::buff_orb::ORB_ID, super::boss::buff_orb::orb_object(ctx));
 
         let asz = 64u32;
         let arrow = arrow_img(asz, C_BOSS_BARRIER.0, C_BOSS_BARRIER.1, C_BOSS_BARRIER.2, 230);

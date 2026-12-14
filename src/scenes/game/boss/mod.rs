@@ -16,6 +16,7 @@ use crate::constants::*;
 use crate::state::*;
 
 pub(crate) mod common;
+pub(crate) mod buff_orb;
 pub(crate) mod arena;
 pub(crate) mod intro;
 pub(crate) mod colossus;
@@ -144,5 +145,6 @@ pub fn tick_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     tick_boss_indicators(c, st);
     tick_boss_lights(c, st);
     tick_buff_node_elec(c, st);
+    buff_orb::tick_buff_orb(c, st);
     tick_arena_walls(c, st);
 }

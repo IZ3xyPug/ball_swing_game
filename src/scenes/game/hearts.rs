@@ -76,6 +76,10 @@ fn tick_buff(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let owned = std::mem::take(&mut s.buff_player_fx);
         s.retire_buff();
         drop(s);
+        // Published above from the values BEFORE this retire: a buff that ran
+        // out on its timer read as "buff on, timer 0" for its last frame.
+        c.set_var("player_buff", Value::I32(0));
+        c.set_var("buff_timer", Value::I32(0));
         if owned {
             if let Some(p) = c.get_game_object_mut("player") {
                 p.clear_glow();

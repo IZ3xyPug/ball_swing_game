@@ -538,7 +538,7 @@ fn enter_space(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                     &font,
                     52.0 * scale,
                     Color(235, 245, 255, 255),
-                    1300.0 * scale,
+                    2000.0 * scale,
                 )));
                 obj.visible = true;
             }
@@ -688,7 +688,7 @@ pub fn exit_space(c: &mut Canvas, st: &Arc<Mutex<State>>, forced: bool) {
                         &font,
                         52.0 * scale,
                         Color(235, 245, 255, 255),
-                        1300.0 * scale,
+                        2000.0 * scale,
                     )));
                     obj.visible = true;
                 }

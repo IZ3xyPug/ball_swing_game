@@ -1477,7 +1477,9 @@ fn draw_conductor(c: &mut Canvas, st: &Arc<Mutex<State>>, core: (f32, f32)) {
 
         if let Some(o) = c.get_game_object_mut("conductor_meter") {
             o.size = (CONDUCTOR_METER_W, CONDUCTOR_METER_H);
-            o.position = (VW * 0.5 - CONDUCTOR_METER_W * 0.5, 210.0);
+            // Under the boss's name. At y 210 its resting line ran straight
+            // along the bottom of the health bar and its peaks over the name.
+            o.position = (VW * 0.5 - CONDUCTOR_METER_W * 0.5, VH * 0.17 + 100.0);
             o.visible = true;
         }
         c.attach_effect(

@@ -38,7 +38,7 @@ struct Look {
 fn look(kind: BossKind) -> Look {
     match kind {
         BossKind::Colossus => Look { rgb: [255, 140, 70], epithet: "Titan of Living Rock",
-            hint: "Break its hands, then strike the head while you are buffed.",
+            hint: "Break its hands, then swing hard into the head.",
             art: include_bytes!("../../../../assets/pixellab/colossus_head.png") },
         BossKind::Conductor => Look { rgb: [255, 90, 200], epithet: "Maestro of the Void Symphony",
             hint: "Feel the beat. Strike the core while it is open.",
@@ -47,7 +47,7 @@ fn look(kind: BossKind) -> Look {
             hint: "Gravity will turn. Cut the spindles, then the loom.",
             art: include_bytes!("../../../../assets/pixellab/weaver_loom.png") },
         BossKind::FlareTitan => Look { rgb: [255, 190, 60], epithet: "The Star That Walks",
-            hint: "Shelter from its flares. Hit the vents while you are buffed.",
+            hint: "Shelter from its flares. Swing hard into the open vents.",
             art: include_bytes!("../../../../assets/pixellab/titan_core.png") },
         BossKind::Magnetar => Look { rgb: [90, 200, 255], epithet: "Heart of a Dead Star",
             hint: "Ride its pull and push. Break the poles when the starquake hits.",

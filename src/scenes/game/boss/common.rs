@@ -10,6 +10,24 @@ pub fn boss_total_hp(s: &State) -> i32 {
     s.boss_parts.iter().filter(|p| p.alive).map(|p| p.hp.max(0)).sum()
 }
 
+/// What touching an OPEN weak point does: `Some(damage)`, a hit, every
+/// time, at any speed, and always 1 damage, buffed or not. The buff is
+/// protection (it absorbs boss hits), not the key to a hit and not extra
+/// damage: a part built to take two hits takes two.
+///
+/// History: hits used to need the buff; then a fast touch or the buff, with
+/// the buff doubling the damage. In play that still read as "only the
+/// power-up kills" (a slow touch on a lit part just bounced), and the
+/// doubling turned two-hit parts into one-hit ones.
+pub(crate) fn strike_damage(s: &State) -> Option<i32> {
+    strike_damage_for(s.buff_active(), (s.vx, s.vy))
+}
+
+/// `strike_damage`, free of `State` for the tests.
+pub(crate) fn strike_damage_for(_buffed: bool, _v: (f32, f32)) -> Option<i32> {
+    Some(1)
+}
+
 pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 pub(crate) fn lerp2(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
@@ -559,5 +577,18 @@ mod solid_part_tests {
         // Sliding along the surface: tangent kept, pushed off at the minimum.
         let (x, y) = bounce((0.0, 30.0), (1.0, 0.0), 0.55, 16.0);
         assert!((x - 16.0).abs() < 1e-3 && (y - 30.0).abs() < 1e-3, "({x}, {y})");
+    }
+}
+
+#[cfg(test)]
+mod strike_tests {
+    use super::*;
+
+    #[test]
+    fn any_touch_on_an_open_part_is_one_hit_buffed_or_not() {
+        for v in [(0.0, 0.0), (5.0, 0.0), (40.0, 30.0)] {
+            assert_eq!(strike_damage_for(false, v), Some(1));
+            assert_eq!(strike_damage_for(true, v), Some(1), "the buff must not double damage");
+        }
     }
 }

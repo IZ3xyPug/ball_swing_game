@@ -61,6 +61,13 @@ const HANGAR_AHEAD: f32 = VW * 1.4;
 const ART: f32 = 1000.0 / (DECK_Y - CEIL_Y);
 
 const LAYER: i32 = 0;
+/// The entrance's layer: over the player (42), its shield (43) and trail,
+/// under the flare wall (58) and the HUD.
+const LAYER_ENTRANCE: i32 = 48;
+
+/// The command screen's glass inside its bezel, in a bulkhead bay's own
+/// coordinates (x from the bay's left edge, world y): x, y, w, h.
+const SCREEN: (f32, f32, f32, f32) = (387.0, 97.0, 826.0, 536.0);
 
 #[derive(Default)]
 struct Hangar {
@@ -74,6 +81,12 @@ struct Hangar {
     /// Each back-layer piece's world rect as built; drawn each frame nearer
     /// the camera's centre (see `DEPTH_X`).
     back: Vec<(f32, f32, f32, f32)>,
+    /// Each command screen's world rect as built (moved like the back layer).
+    screens: Vec<(f32, f32, f32, f32)>,
+    /// The screen loop's frame showing, to swap pictures only when it moves.
+    screen_frame: Option<usize>,
+    /// Game frames since the station opened (drives the screen loop).
+    frame: u64,
 }
 
 /// Set once the background warm-up has built every piece of art. A station
@@ -96,11 +109,12 @@ fn state() -> &'static Mutex<Hangar> {
 pub fn reset() {
     // `HANGAR_NOW=1`: the first one straight away (testing).
     let first = if std::env::var("HANGAR_NOW").is_ok() { 0.0 } else { HANGAR_FIRST };
-    *state().lock().unwrap() = Hangar { next_at: first, span: None, rng: 0x9A46_A511, h_was_down: false, queue: Vec::new(), back: Vec::new() };
+    *state().lock().unwrap() = Hangar { next_at: first, span: None, rng: 0x9A46_A511, ..Default::default() };
     // Testing (`HANGAR_NOW`): build it right here, so a capture is the same
     // every run rather than waiting on the background thread's timing.
     if std::env::var("HANGAR_NOW").is_ok() {
         let _ = art();
+        let _ = super::hangar_screen::frames();
         for t in 10..=12 { let _ = outer(t); }
         WARM_READY.store(true, std::sync::atomic::Ordering::Release);
     }
@@ -109,6 +123,7 @@ pub fn reset() {
     WARM.get_or_init(|| { std::thread::spawn(|| {
         let t0 = std::time::Instant::now();
         let _ = art();
+        let _ = super::hangar_screen::frames();
         if std::env::var("HANGAR_WARM_LOG").is_ok() { eprintln!("hangar warm: art {:.2}s", t0.elapsed().as_secs_f32()); }
         for t in 10..=12 {
             let _ = outer(t);
@@ -402,8 +417,8 @@ fn platform(bx: f32, y: f32) -> Option<Spot> {
 }
 
 /// The bulkhead bays' command wall (where the door was): a big framed
-/// holo-display — a cyan schematic of the station across a dark grid, a radar
-/// sweep in one corner, status bars down the side — over a small console.
+/// display over a small console. The display's picture is
+/// `hangar_screen`'s, on its own object (see `SCREEN`).
 fn holo_wall(bx: f32, y: f32) -> Option<Spot> {
     let (x0, x1, y0, y1) = (380.0, 1220.0, MID.0 + 30.0, 640.0);
     let d = rrect(bx, y, x0, y0, x1, y1, 30.0);
@@ -422,32 +437,11 @@ fn holo_wall(bx: f32, y: f32) -> Option<Spot> {
     if d > 22.0 { return None; }
     if d > 8.0 { return Some(Spot::new(1.3, [96.0, 108.0, 116.0])); }
     if d > -6.0 { return Some(strip(0.9)); }
-    // The screen.
-    let (u, v) = (bx - x0, y - y0);
-    let mut glow = 0.0f32;
-    if u.rem_euclid(60.0) < 2.0 || v.rem_euclid(60.0) < 2.0 { glow += 0.12; }
-    // The station's schematic: its hull outline, its decks, a dome.
-    let (sx, sy) = ((bx - 760.0) / 300.0, (y - 360.0) / 120.0);
-    let hull = rrect(sx, sy, -1.0, -1.0, 1.0, 1.0, 0.3).abs() < 0.03;
-    let deck = sy.abs() < 1.0 && sx.abs() < 1.0 && ((sy - 0.1).abs() < 0.02 || (sx * 4.0).rem_euclid(1.0) < 0.05);
-    let dome = sy < -1.0 && ((sx / 0.7).powi(2) + ((sy + 1.0) / 0.55).powi(2) - 1.0).abs() < 0.06 && sx.abs() < 0.7;
-    if hull || dome { glow += 0.9; } else if deck { glow += 0.45; }
-    // The radar: rings and a sweep, top right.
-    let (rx, ry) = (bx - 1100.0, y - 190.0);
-    let r = (rx * rx + ry * ry).sqrt();
-    if r < 80.0 {
-        if (r - 40.0).abs() < 2.0 || (r - 78.0).abs() < 2.0 { glow += 0.6; }
-        let a = ry.atan2(rx);
-        let sweep = ((a - 0.6).rem_euclid(std::f32::consts::TAU)) / std::f32::consts::TAU;
-        glow += (1.0 - sweep).powi(6) * 0.8;
-        if ((rx - 30.0).powi(2) + (ry + 25.0).powi(2)).sqrt() < 6.0 { glow += 1.2; }
-    }
-    // Status bars down the left.
-    if u > 30.0 && u < 120.0 {
-        let row = ((v - 40.0) / 50.0).floor();
-        let fill = (0.3 + 0.6 * ((row * 1.7).sin() * 0.5 + 0.5)) * 90.0;
-        if row >= 0.0 && row < 7.0 && (v - 40.0).rem_euclid(50.0) < 22.0 && u - 30.0 < fill { glow += 0.7; }
-    }
+    // The screen: dark glass. What it shows is drawn sharp, and moving, on
+    // its own object over this (`hangar_screen`, `tick_screens`): painted in
+    // here at the back layer's quarter resolution its lines ran together.
+    let _ = (x0, y0);
+    let glow = 0.0f32;
     let mut s = Spot::new(0.6, [8.0, 22.0, 30.0]);
     s.own = true;
     Some(s.glow([90.0, 220.0, 255.0], glow.min(1.4) + 0.08))
@@ -932,280 +926,149 @@ const REF_LEN: f32 = MAX_TILES as f32 * TILE_W;
 // ── The hangar bays ─────────────────────────────────────────────────────────
 //
 // `hx` runs from the station's open end (0, behind the mouth's pillar) in to
-// where the corridor starts (`HB_W`). After the reference: a tall dark hall,
-// one enormous window onto space rimmed in white light, a polished black
-// floor reflecting it, white markings on the floor, light slits up the walls,
-// cargo standing about.
+// where the corridor starts (`HB_W`): the hall, with one enormous window onto
+// space, then a hallway onto the corridor. Both are built from the
+// corridor's own parts (see `hangar_hall`), so the station is one place.
 
-/// The floor's back edge (world y): deep, so it reads as a hall.
-const HF_BACK: f32 = 420.0;
 /// The great window: its sides (hx), top and bottom (world y), corners.
 const HW_X: (f32, f32) = (430.0, 2180.0);
 const HW_Y: (f32, f32) = (-1060.0, 300.0);
 const HW_R: f32 = 150.0;
-const HANGAR_WALL: [f32; 3] = [24.0, 28.0, 34.0];
-const WHITE_HOT: [f32; 3] = [240.0, 248.0, 255.0];
 
 /// The connecting hallway: the last `HALL_LEN` px of each hangar bay, a
 /// low passage at the corridor's height between two bulkhead frames, so the
 /// tall hall opens onto the corridor through a proper hallway.
 const HALL_LEN: f32 = TILE_W;
 const HWY_CEIL: f32 = BEAM.1 + 34.0;
-const FRAME_W: f32 = 90.0;
 
 /// Where the hall's ceiling ends and its floor's back edge is at `hx`, and
-/// whether `hx` is in the connecting hallway (1) or the hall (0).
+/// whether `hx` is in the connecting hallway (1) or the hall (0). The hall
+/// is built to the corridor's heights now, so both are the corridor's.
 fn hall_edges(hx: f32) -> (f32, f32, f32) {
-    if hx >= HB_W - HALL_LEN { (HWY_CEIL, WALK_BACK, 1.0) } else { (CEIL_Y + 210.0, HF_BACK, 0.0) }
+    (HWY_CEIL, WALK_BACK, if hx >= HB_W - HALL_LEN { 1.0 } else { 0.0 })
 }
 
-fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t) }
 
 fn hangar_bay(hx: f32, y: f32) -> Spot {
-    if hx >= HB_W - HALL_LEN { return hallway(hx - (HB_W - HALL_LEN), hx, y); }
-    if y < CEIL_Y + 210.0 { return hangar_ceiling(hx, y); }
-    if y >= HF_BACK && y < SLAB.0 { return hangar_floor(hx, (y - HF_BACK) / (SLAB.0 - HF_BACK)); }
-    hangar_wall(hx, y, HF_BACK, 0.0)
+    if hx >= HB_W - HALL_LEN { return airlock(hx - (HB_W - HALL_LEN), y); }
+    hangar_hall(hx, y)
 }
 
-/// The hallway, `u` along it (0 at the hall's end), after the Death Star's
-/// corridors: cool grey wall panels between tall columns of glowing white
-/// light panels, a dark ceiling with a bright strip and beams across it, a
-/// glossy black floor with a grey trim at the wall that mirrors the light
-/// columns, a grey bulkhead frame at each end.
-fn hallway(u: f32, hx: f32, y: f32) -> Spot {
-    // Under the floor: the engine room (it runs under the hallway too),
-    // closed off by a girder at each end of the hallway so its bays and the
-    // corridor's never meet mid-machine.
-    if y >= SLAB.0 {
-        if y < SLAB.1 { return platform(hx, y).unwrap_or(Spot::new(1.0, STEEL)); }
-        let e = u.min(HALL_LEN - u);
-        if e < GIRDER && y < GRATE { return girder(e, y); }
-        return engine_at(hx, y);
-    }
-    const GREY: [f32; 3] = [118.0, 122.0, 134.0];
-    const GREY_DK: [f32; 3] = [74.0, 78.0, 90.0];
-    // The bulkhead frames at each end: grey, bevelled, a light slot in each.
-    let frame = |e: f32| -> Option<Spot> {
-        if e >= FRAME_W { return None; }
-        if e > FRAME_W - 10.0 { return Some(Spot::new(0.4, [30.0, 32.0, 38.0])); }
-        if (e - 40.0).abs() < 6.0 && y > HWY_CEIL + 60.0 && y < WALK_BACK - 60.0 {
-            let mut l = Spot::new(1.0, LAMP);
-            l.own = true;
-            return Some(l.glow(LAMP, 0.7));
+/// The hallway between the hall and the corridor, `u` along it: an airlock.
+/// Its ceiling, trim, deck and the engine room under it are the corridor's
+/// (so it joins both sides seamlessly); its wall is the airlock: a blast
+/// door at each end standing open, the halves drawn back into their jambs
+/// (hazard-striped edges, green lock lights), and between them a short
+/// chamber with a long window and a row of indicator lights. (It was first
+/// a "Death Star" hallway in its own style, then a plain corridor bay.)
+fn airlock(u: f32, y: f32) -> Spot {
+    // Above the wall and below it: the corridor bay's.
+    if y < BEAM.1 + 34.0 || y >= WALK_BACK { return bay(HB_TILES as i32 - 1, u, y); }
+    const JAMB: f32 = 210.0;
+    let e = u.min(TILE_W - u);
+    // The seams: the corridor's spines, so the neighbours' halves meet them.
+    if e < SPINE { return spine(e, y); }
+    // The jambs: the open door's half in each, its edge facing the opening.
+    if e < SPINE + JAMB {
+        let d = SPINE + JAMB - e; // depth into the jamb from the opening
+        let mid = (BEAM.1 + 34.0 + WALK_BACK) * 0.5;
+        if d < 5.0 { return Spot::new(0.3, [10.0, 12.0, 14.0]); }
+        if (y - mid).abs() < 48.0 && d < 32.0 { return open_light(d); }
+        if d < 105.0 {
+            if d > 96.0 { return Spot::new(0.3, [24.0, 28.0, 32.0]); }
+            return hazard(y + d);
         }
-        let mut s = Spot::new(1.25, GREY);
-        if e < 8.0 || (e - 66.0).abs() < 3.0 { s.h = 0.6; }
-        Some(s)
-    };
-    if let Some(f) = frame(u) { return f; }
-    if let Some(f) = frame(HALL_LEN - u) { return f; }
-    let v = u - FRAME_W;
-    // The bays of the wall: a light column every 400 px, panels between.
-    let cell = v.rem_euclid(400.0);
-    let in_column = cell < 130.0;
-    // The ceiling: dark, beams across it, a bright strip down its length.
-    if y < HWY_CEIL {
-        if (y - (HWY_CEIL - 40.0)).abs() < 9.0 {
-            let mut l = Spot::new(1.0, [230.0, 236.0, 248.0]);
-            l.own = true;
-            return l.glow(LAMP, 0.9);
-        }
-        if cell > 300.0 && cell < 360.0 { return Spot::new(1.3, GREY_DK); }
-        let mut s = Spot::new(0.8, [34.0, 36.0, 44.0]);
-        if (y - (CEIL_Y + 120.0)).abs() < 3.0 { s.h = 0.5; }
+        let mut s = Spot::new(1.2, STEEL);
+        if (y - mid).rem_euclid(250.0) < 9.0 { s.h = 0.3; }
         return s;
     }
-    // The floor: glossy black, a grey trim where it meets the wall, the light
-    // columns mirrored in it as soft streaks fading toward the viewer.
-    if y >= WALK_BACK {
-        let t = (y - WALK_BACK) / (SLAB.0 - WALK_BACK);
-        if t < 0.08 { return Spot::new(1.2, GREY); }
-        if t > 0.95 { return Spot::new(1.4, [150.0, 160.0, 168.0]); }
-        let mut s = Spot::new(1.0, [12.0, 13.0, 18.0]);
-        // Seams across, crowding toward the back.
-        let row = (1.0 / (0.35 + 0.65 * t) - 1.0) * 3.0;
-        if row.rem_euclid(1.0) < 0.05 { s.col = [26.0, 28.0, 34.0]; }
-        let mid = (cell - 65.0).abs();
-        let streak = (-(mid / 38.0).powi(2)).exp() * (1.0 - t).powf(0.8);
-        s = s.glow([230.0, 236.0, 248.0], streak * 0.45);
-        return s;
+    // The chamber: a long window, framed as the hall's is.
+    let d = rrect(u, y, 520.0, -760.0, TILE_W - 520.0, -300.0, 70.0);
+    if d < -10.0 {
+        let mut g = Spot::empty();
+        g.col = [10.0, 16.0, 30.0];
+        g.glass = 0.10 + 0.25 * (1.0 + d / 80.0).clamp(0.0, 1.0);
+        return g;
     }
-    // A light column: a dark recess with two rows of small glowing panels.
-    if in_column {
-        let (cx, cy) = (cell - 20.0, y - (HWY_CEIL + 70.0));
-        if cx > 0.0 && cx < 90.0 && cy > 0.0 && y < WALK_BACK - 70.0 {
-            let (ix, iy) = (cx.rem_euclid(45.0), cy.rem_euclid(62.0));
-            if ix > 6.0 && ix < 39.0 && iy > 8.0 && iy < 54.0 {
-                let mut l = Spot::new(1.0, [236.0, 240.0, 250.0]);
-                l.own = true;
-                return l.glow([220.0, 230.0, 255.0], 0.75);
-            }
-            return Spot::new(0.4, [22.0, 24.0, 30.0]);
-        }
-        return Spot::new(0.9, GREY_DK);
+    if d < 0.0 { return strip(1.0); }
+    if d < 26.0 { return Spot::new(1.35, BRIGHT); }
+    if d < 38.0 { return Spot::new(0.35, RECESS); }
+    // A row of indicator lights at the chamber's middle height.
+    let lx = (u - 470.0).rem_euclid(110.0);
+    if (y - 200.0).abs() < 18.0 && lx < 46.0 && u > 470.0 && u < TILE_W - 470.0 {
+        let mut l = Spot::new(1.0, [40.0, 70.0, 80.0]);
+        l.own = true;
+        return l.glow(STRIP, 0.9);
     }
-    // The grey panels: framed plates, a ledge at mid height, a dark kick
-    // plate at the floor.
-    let px = cell - 130.0; // 0 .. 270
-    if y > WALK_BACK - 50.0 { return Spot::new(0.7, GREY_DK); }
-    let mut s = Spot::new(1.0, GREY);
-    if px < 6.0 || px > 264.0 { s.h = 0.5; }
-    let ly = y + 120.0;
-    if ly.abs() < 6.0 { s = Spot::new(1.35, [150.0, 154.0, 166.0]); }
-    // Each panel is two inset plates, one above the ledge, one below.
-    let inset = (px - 135.0).abs() < 105.0 && ((y > HWY_CEIL + 80.0 && y < -170.0) || (y > -70.0 && y < WALK_BACK - 90.0));
-    if inset && ly.abs() >= 6.0 { s.col = [104.0, 108.0, 120.0]; if (px - 135.0).abs() > 101.0 { s.h = 0.6; } }
-    s
-}
-
-/// The hall's ceiling: dark coffers, rows of round lamps.
-fn hangar_ceiling(hx: f32, y: f32) -> Spot {
-    {
-        let local = (hx.rem_euclid(200.0) - 100.0, y - (CEIL_Y + 150.0));
-        let r = (local.0 * local.0 + local.1 * local.1 * 4.0).sqrt();
-        if r < 22.0 { let mut l = Spot::new(1.0, LAMP); l.own = true; return l.glow(LAMP, 1.0); }
-        let mut s = Spot::new(0.9, [30.0, 34.0, 40.0]);
-        if hx.rem_euclid(400.0) < 6.0 || (y - (CEIL_Y + 90.0)).abs() < 3.0 { s.h = 0.4; }
-        if y > CEIL_Y + 200.0 { s = Spot::new(1.3, BRIGHT); }
-        return s;
-    }
-}
-
-/// Under the hangar hall: the hull, solid — armour plates, accent wedges, a
-/// cyan strip along it, caged lamps, a heavy keel line above the floor edge.
-fn lower_hull(hx: f32, y: f32) -> Spot {
-    let d = y - SLAB.1;
-    if d < 26.0 { return Spot::new(1.3, BRIGHT); }
-    if (d - 70.0).abs() < 5.0 { return strip(1.0); }
-    if (d - 70.0).abs() < 14.0 { return Spot::new(0.35, RECESS); }
-    if let Some(l) = caged_lamp(hx.rem_euclid(800.0) - 400.0, (y - (SLAB.1 + GRATE) * 0.5) * 1.4) { return l; }
+    if (y - 200.0).abs() < 30.0 && u > 450.0 && u < TILE_W - 450.0 { return Spot::new(0.4, RECESS); }
+    // A hazard band along the foot of the wall.
+    if y > WALK_BACK - 70.0 && y < WALK_BACK - 34.0 { return hazard(u + y); }
     let mut s = Spot::new(1.0, STEEL);
-    let px = hx.rem_euclid(400.0);
-    if px < 5.0 || (d - 340.0).rem_euclid(300.0) < 5.0 { s.h = 0.45; }
-    // Accent wedges between the plates.
-    let wy = (y - (SLAB.1 + 220.0)).rem_euclid(600.0);
-    if wy < 90.0 && (px - 200.0).abs() < 120.0 - wy { s = Spot::new(0.9, ACCENT); }
-    if y > GRATE - 30.0 { s = Spot::new(1.3, BRIGHT); }
+    if (y - (BEAM.1 + 60.0)).abs() < 2.5 { s.h = 0.7; }
+    if u.rem_euclid(400.0) < 4.0 { s.h = 0.6; }
     s
 }
 
-/// The hall below its ceiling and behind its floor: the floor's front face
-/// and the engine room under it (as the corridor's), the great window, the
-/// light slits, the back wall — easing to the corridor's steel at its end.
-fn hangar_wall(hx: f32, y: f32, floor_back: f32, ease: f32) -> Spot {
-    // The floor's front face as the corridor's; under the hall, no engine
-    // room: the solid lower hull.
-    if y >= SLAB.0 {
-        if y < SLAB.1 { return platform(hx, y).unwrap_or(Spot::new(1.0, STEEL)); }
-        return lower_hull(hx, y);
+/// A lock light showing OPEN: green.
+fn open_light(d: f32) -> Spot {
+    let core = 1.0 - ((d - 17.0).abs() / 14.0).powi(4);
+    Spot::new(0.9, [10.0, 60.0, 24.0]).glow([120.0, 255.0, 150.0], core.max(0.0) * 1.1).glow([40.0, 220.0, 90.0], 0.5)
+}
+
+/// The hangar hall, in the corridor's own parts so the station reads as one
+/// place: the corridor's ceiling beam and hazard trim, its steel wall and
+/// spines, its deck at the same height. What makes it the hangar is the
+/// great window, framed as the corridor frames its insets (a cyan strip, a
+/// steel bevel). It was a different building: a dark coffered ceiling, black
+/// walls with light slits, a polished floor set higher than the corridor's
+/// deck, the window rimmed white-hot.
+/// Whether the hall at (`hx`, `y`) is part of the wall the player passes
+/// BEHIND on the way in: from the entrance to the great window's left side
+/// (its rounded corners included), between the ceiling's trim and the deck,
+/// but never the window's glass. With the entrance itself over the player,
+/// they go in behind the station's face and come out in the window.
+fn entrance_over(hx: f32, y: f32) -> bool {
+    hx < HW_X.0 + HW_R && y >= BEAM.1 + 34.0 && y < WALK_BACK
+        && rrect(hx, y, HW_X.0, HW_Y.0, HW_X.1, HW_Y.1, HW_R) >= -10.0
+}
+
+fn hangar_hall(hx: f32, y: f32) -> Spot {
+    let bx = hx.rem_euclid(TILE_W);
+    if y >= BEAM.0 && y < BEAM.1 { return beam(bx, y); }
+    if y >= BEAM.1 && y < BEAM.1 + 34.0 {
+        if y > BEAM.1 + 28.0 { return Spot::new(0.3, DARK); }
+        return hazard(bx + y);
     }
-    // The great window: a white-hot tube round it, see-through glass inside,
-    // a dark frame and its bloom outside.
+    // Under the deck, the corridor's engine room runs on under the hall.
+    if y >= SLAB.1 { return engine_at(hx, y); }
+    if let Some(p) = platform(bx, y) { return p; }
+    // The great window.
     let d = rrect(hx, y, HW_X.0, HW_Y.0, HW_X.1, HW_Y.1, HW_R);
-    if d < -16.0 {
+    if d < -10.0 {
         let mut g = Spot::empty();
         g.col = [10.0, 16.0, 30.0];
         g.glass = 0.10 + 0.25 * (1.0 + d / 120.0).clamp(0.0, 1.0);
         return g;
     }
-    if d < 16.0 {
-        let mut t = Spot::new(1.2, WHITE_HOT);
-        t.own = true;
-        return t.glow(WHITE_HOT, 0.9 * (1.0 - d.abs() / 16.0) + 0.4);
-    }
-    if d < 70.0 {
-        let mut s = Spot::new(0.8, [16.0, 18.0, 22.0]);
-        if d < 26.0 { s = Spot::new(1.25, [60.0, 66.0, 74.0]); }
-        return s;
-    }
-    // Light slits up the back wall beside the window: pairs of tall bright
-    // bars in dark recesses.
-    for (x0, n) in [(140.0, 1)] {
-        for k in 0..n {
-            let cx = x0 + k as f32 * 200.0;
-            if (hx - cx).abs() < 56.0 && y > CEIL_Y + 300.0 && y < floor_back - 60.0 {
-                if (hx - cx).abs() < 14.0 { let mut l = Spot::new(1.0, LAMP); l.own = true; return l.glow(LAMP, 0.8); }
-                return Spot::new(0.4, [14.0, 16.0, 20.0]);
-            }
-        }
-    }
-    // The wall: tall dark plates, a ledge line, the floor's skirting —
-    // turning to the corridor's steel as it eases into it.
-    let mut s = Spot::new(1.0, mix3(HANGAR_WALL, STEEL, ease));
-    if hx.rem_euclid(320.0) < 5.0 { s.h = 0.4; }
-    if (y - (floor_back - 120.0)).abs() < 4.0 { s.h = 1.3; }
-    if y > floor_back - 30.0 { s = Spot::new(0.6, [14.0, 16.0, 20.0]).glow(STRIP, if y > floor_back - 8.0 { 0.5 } else { 0.0 }); }
+    if d < 0.0 { return strip(1.0); }
+    if d < 30.0 { return Spot::new(1.35, BRIGHT); }
+    if d < 44.0 { return Spot::new(0.35, RECESS); }
+    // The corridor's spines at the bay seams (not across the window).
+    let e = bx.min(TILE_W - bx);
+    if e < PISTON { return spine(e, y); }
+    // The plain steel face, an engraved line under the beam, panel seams.
+    let mut s = Spot::new(1.0, STEEL);
+    if (y - (BEAM.1 + 60.0)).abs() < 2.5 { s.h = 0.7; }
+    if bx.rem_euclid(400.0) < 4.0 { s.h = 0.6; }
     s
 }
 
-/// The hangar's polished black floor at depth `t` (0 back .. 1 front):
-/// large dark tiles in perspective, the window reflected in it (its rim's
-/// white streaks), big white markings, cargo standing on it.
-fn hangar_floor(hx: f32, t: f32) -> Spot {
-    if let Some(c) = cargo(hx, t) { return c; }
-    if t > 0.95 { return Spot::new(1.4, [150.0, 160.0, 168.0]); }
-    // True perspective: the floor's own coordinates (fx across, fz deep),
-    // its lines converging on a vanishing point in the middle of the hall
-    // and its rows crowding together toward the back.
-    let scale = 0.35 + 0.65 * t;               // how near this row is
-    let vpx = (HW_X.0 + HW_X.1) * 0.5;
-    let fx = vpx + (hx - vpx) / scale;
-    let fz = (1.0 / scale - 1.0) / (1.0 / 0.35 - 1.0); // 1 back .. 0 front
-    let mut s = Spot::new(1.0, [16.0, 18.0, 23.0]);
-    let line = 3.0 / scale;
-    if (fz * 5.0).rem_euclid(1.0) < 0.05 + 0.04 * fz || fx.rem_euclid(420.0) < line + 1.0 { s.col = [34.0, 40.0, 48.0]; }
-    // Darker toward the back, where the ceiling's light does not reach.
-    s.col = s.col.map(|v| v * (0.55 + 0.45 * t));
-    // White markings in the floor's own space: chevrons pointing in down
-    // the middle lane, and a thick line near the front.
-    let lane = (fz - 0.45).abs();
-    let chev = ((fx * 0.0032 + lane * 2.6).rem_euclid(1.0) - 0.5).abs();
-    if lane < 0.15 && chev < 0.085 && hx > 300.0 && hx < 3000.0 { s = Spot::new(1.05, [200.0, 206.0, 214.0].map(|v| v * (0.6 + 0.4 * t))); }
-    if (t - 0.86).abs() < 0.025 { s = Spot::new(1.05, [200.0, 206.0, 214.0]); }
-    // The window, mirrored in the floor: its sides as tall white streaks
-    // coming forward, its bottom rim a bright line at the back, a soft glow
-    // between, all fading towards the viewer.
-    let fade = (1.0 - t).powf(1.4);
-    let side = (-((hx - HW_X.0).abs() / 26.0).powi(2)).exp() + (-((hx - HW_X.1).abs() / 26.0).powi(2)).exp();
-    let inside = smooth01((hx - HW_X.0) / 120.0) * smooth01((HW_X.1 - hx) / 120.0);
-    let bottom = (-(t / 0.05).powi(2)).exp() * inside;
-    let r = (side * 0.9 + bottom * 1.1) * fade + inside * 0.12 * fade;
-    s.emit = [r * WHITE_HOT[0] * 0.7, r * WHITE_HOT[1] * 0.7, r * WHITE_HOT[2] * 0.7];
-    // The ceiling lamps' reflections: dots in rows.
-    let lamp = (-(((hx.rem_euclid(200.0) - 100.0) / 18.0).powi(2))).exp() * (-(((t - 0.18).abs() / 0.03).powi(2))).exp();
-    s = s.glow(LAMP, lamp * 0.25);
-    s
-}
 
-fn smooth01(x: f32) -> f32 { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) }
 
-/// Cargo on the hangar floor: a stack of drums, red and gold, and a crate.
-fn cargo(hx: f32, t: f32) -> Option<Spot> {
-    // Each item stands at a depth (its foot) and is drawn upwards from it, so
-    // it is tested in screen space: `t` here is the floor depth of this
-    // point, `y` recovered from it.
-    let fb = hall_edges(hx).1;
-    let y = fb + t * (SLAB.0 - fb);
-    for (cx, foot, w, h, col) in [
-        (1960.0, 860.0, 110.0, 150.0, [150.0, 32.0, 30.0]),
-        (2085.0, 870.0, 110.0, 150.0, [170.0, 130.0, 30.0]),
-        (2022.0, 710.0, 110.0, 150.0, [150.0, 32.0, 30.0]),
-        (1700.0, 900.0, 220.0, 170.0, [70.0, 78.0, 86.0]),
-    ] {
-        let (x0, x1, y0, y1) = (cx - w * 0.5, cx + w * 0.5, foot - h, foot);
-        if hx < x0 || hx > x1 || y < y0 || y > y1 { continue; }
-        let u = (hx - cx) / (w * 0.5);
-        let drum = w < 150.0;
-        let shade = if drum { 0.55 + 0.6 * (1.0 - u * u).sqrt() } else { 1.0 - 0.25 * u.max(0.0) };
-        let mut s = Spot::new(1.0, col.map(|c| c * shade));
-        if drum && ((y - y0).abs() < 8.0 || (y - y1).abs() < 8.0 || (y - (y0 + h * 0.5)).abs() < 5.0) { s.col = [60.0, 62.0, 66.0]; s.h = 1.3; }
-        if !drum && ((hx - x0).abs() < 8.0 || (hx - x1).abs() < 8.0 || (y - y0).abs() < 8.0 || ((hx - x0) - (y - y0) * 1.3).abs() < 6.0) { s.h = 1.3; s.col = [100.0, 108.0, 116.0]; }
-        if drum && (y - (y0 + 34.0)).abs() < 6.0 && u.abs() < 0.5 { s = Spot::new(0.9, [255.0, 220.0, 120.0]).glow(AMBER_HOT, 0.6); }
-        return Some(s);
-    }
-    None
-}
+
+
+
+
 
 // ── The ends: the blast door, standing open ─────────────────────────────────
 
@@ -1489,6 +1352,9 @@ struct Art {
     /// The same bays' back layers (see `back_spot`).
     walls_back: [Arc<Img>; 2], hb_in_back: Vec<Arc<Img>>, hb_out_back: Vec<Arc<Img>>,
     end_in: [Arc<Img>; 3], end_out: [Arc<Img>; 3],
+    /// The hall's wall from the entrance to the great window's left side,
+    /// over the player (see `entrance_over`).
+    in_over: Arc<Img>,
 }
 
 /// The bands of height every piece is cut into: the gear above, the hull
@@ -1601,7 +1467,9 @@ fn art() -> &'static Art {
         let hb_out_back = (0..HB_TILES).map(|i| back(REF_LEN - HB_W + i as f32 * TILE_W)).collect();
         let end_in = END_BANDS.map(|(a, b)| Arc::new(render(-MOUTH_OUT, a, MOUTH_OUT + PILLAR_W, b - a, REF_LEN, &mouth)));
         let end_out = end_in.clone().map(|i| { let mut f = (*i).clone(); image::imageops::flip_horizontal_in_place(&mut f); Arc::new(f) });
-        Art { walls, hb_in, hb_out, walls_back, hb_in_back, hb_out_back, end_in, end_out }
+        let in_over = Arc::new(render(0.0, a, TILE_W + OVERLAP, b - a, REF_LEN,
+            &|x, y| if entrance_over(x, y) { front_spot(x, y, REF_LEN) } else { Spot::empty() }));
+        Art { walls, hb_in, hb_out, walls_back, hb_in_back, hb_out_back, end_in, end_out, in_over }
     })
 }
 
@@ -1631,8 +1499,13 @@ fn ids() -> Vec<String> {
     let mut v = Vec::new();
     // The back layer first, so everything else draws over it.
     for i in 0..MAX_TILES { v.push(format!("hangar_back_{i}")); }
+    // The command screens, on the back layer's walls.
+    for i in 0..MAX_TILES { v.push(format!("hangar_screen_{i}")); }
     for i in 0..MAX_TILES { for p in PARTS { v.push(format!("hangar_{p}_{i}")); } }
     for end in ["in", "out"] { for p in END_PARTS { v.push(format!("hangar_{end}_{p}")); } }
+    // The hall's wall the player passes behind (a `hangar_in_` piece: it
+    // takes the entrance's layer).
+    v.push("hangar_in_over".into());
     v
 }
 
@@ -1649,6 +1522,10 @@ pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
         // Lit by its own baked lights, like the transition's door: the
         // scene's lighting brightened it to a washed-out pale grey.
         o.unlit = true;
+        // The entrance (the open end the run comes in by) stands in FRONT of
+        // the player: they pass behind it and come out at the hall's great
+        // window, as if they had flown in through it.
+        if id.starts_with("hangar_in_") { o.layer = LAYER_ENTRANCE; }
         (id, o)
     }).collect()
 }
@@ -1663,7 +1540,7 @@ fn place(c: &mut Canvas, id: &str, img: Arc<Img>, x: f32, y: f32, w: f32, h: f32
 }
 
 fn hide(c: &mut Canvas) {
-    { let mut h = state().lock().unwrap(); h.queue.clear(); h.back.clear(); }
+    { let mut h = state().lock().unwrap(); h.queue.clear(); h.back.clear(); h.screens.clear(); h.screen_frame = None; }
     for id in ids() {
         if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
     }
@@ -1713,9 +1590,14 @@ fn open(c: &mut Canvas, x: f32, tiles: usize) {
         queue.push((format!("hangar_in_{p}"), a.end_in[b].clone(), x - MOUTH_OUT, y0, MOUTH_OUT + PILLAR_W, y1 - y0));
         queue.push((format!("hangar_out_{p}"), a.end_out[b].clone(), x + len - PILLAR_W, y0, MOUTH_OUT + PILLAR_W, y1 - y0));
     }
+    // A command screen on each bulkhead bay (the corridor's odd tiles: the
+    // even ones are viewports).
+    let screens: Vec<(f32, f32, f32, f32)> = (HB_TILES..tiles - HB_TILES).filter(|i| i % 2 == 1)
+        .map(|i| (x + i as f32 * TILE_W + SCREEN.0, SCREEN.1, SCREEN.2, SCREEN.3)).collect();
+    queue.push(("hangar_in_over".into(), a.in_over.clone(), x, BANDS[2].0, TILE_W + OVERLAP, BANDS[2].1 - BANDS[2].0));
     queue.sort_by(|p, q| p.2.partial_cmp(&q.2).unwrap_or(std::cmp::Ordering::Equal));
     queue.reverse(); // popped from the back
-    { let mut h = state().lock().unwrap(); h.queue = queue; h.back = back; }
+    { let mut h = state().lock().unwrap(); h.queue = queue; h.back = back; h.screens = screens; h.screen_frame = None; h.frame = 0; }
     log::info!("hangar: {} px from x={x:.0}", len);
 }
 
@@ -1739,6 +1621,40 @@ fn tick_depth(c: &mut Canvas) {
             let ny = cy + (y - cy) * (1.0 - DEPTH_Y);
             o.position = (nx, ny);
             o.size = (w * (1.0 - DEPTH_X), h * (1.0 - DEPTH_Y));
+            o.update_image_shape();
+        }
+    }
+}
+
+/// The command screens: each on its bay's wall, moved exactly as the back
+/// layer is (see `tick_depth`), showing the loop's current frame.
+fn tick_screens(c: &mut Canvas) {
+    use super::hangar_screen::{frames, TICKS_PER_FRAME, FRAMES};
+    let (span, screens, frame, shown) = {
+        let mut h = state().lock().unwrap();
+        h.frame += 1;
+        (h.span, h.screens.clone(), h.frame, h.screen_frame)
+    };
+    if span.is_none() || screens.is_empty() { return; }
+    let Some((x0, len)) = span else { return };
+    let Some((cx, cy)) = c.camera().map(|cam| {
+        let z = cam.zoom.max(0.01);
+        (cam.position.0 + VW * 0.5 / z, cam.position.1 + VH * 0.5 / z)
+    }) else { return };
+    let cx = cx.clamp(x0 + PILLAR_W, x0 + len - PILLAR_W);
+    let cy = cy.clamp(CEIL_Y + 300.0, DECK_Y - 300.0);
+    let f = (frame / TICKS_PER_FRAME) as usize % FRAMES;
+    let swap = shown != Some(f);
+    if swap { state().lock().unwrap().screen_frame = Some(f); }
+    let img = frames()[f].clone();
+    for (i, (x, y, w, h)) in screens.into_iter().enumerate() {
+        if let Some(o) = c.get_game_object_mut(&format!("hangar_screen_{i}")) {
+            o.position = (cx + (x - cx) * (1.0 - DEPTH_X), cy + (y - cy) * (1.0 - DEPTH_Y));
+            o.size = (w * (1.0 - DEPTH_X), h * (1.0 - DEPTH_Y));
+            if swap || !o.visible {
+                o.set_image(Image { shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: img.clone(), color: None });
+            }
+            o.visible = true;
             o.update_image_shape();
         }
     }
@@ -1800,6 +1716,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         place(c, &id, img, x, y, w, hh);
     }
     tick_depth(c);
+    tick_screens(c);
     let (px, dist, blocked) = {
         let s = st.lock().unwrap();
         (s.px, s.distance, s.in_space_mode || s.space_launch_active || s.boss_active || s.dead)
@@ -1855,6 +1772,7 @@ mod tests {
         for (k, w) in a.hb_in.iter().enumerate() { all.push((format!("hb_in{k}"), w.clone())); }
         for (i, t) in outer(8).iter().enumerate() { for (j, p) in ["gear_up", "top", "bot", "gear_dn"].iter().enumerate() { all.push((format!("t{i}_{p}"), t[j].clone())); } }
         for (b, p) in END_PARTS.iter().enumerate() { all.push((format!("in_{p}"), a.end_in[b].clone())); }
+        all.push(("in_over".into(), a.in_over.clone()));
         for (name, img) in all {
             assert!(img.width() <= 1024 && img.height() <= 1024, "{name} is {}x{}", img.width(), img.height());
             if let Ok(dir) = std::env::var("HANGAR_ART") { img.save(format!("{dir}/{name}.png")).unwrap(); }

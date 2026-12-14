@@ -58,7 +58,9 @@ fn compute_bg_images_inner() -> BgImages {
         let aurora = image::load_from_memory(include_bytes!("../../../assets/aurora_earth.gif"))
             .expect("aurora_earth.gif decode")
             .to_rgba8();
-        image::imageops::resize(&aurora, bg_w, bg_h, image::imageops::FilterType::Triangle)
+        let big = image::imageops::resize(&aurora, bg_w, bg_h, image::imageops::FilterType::Triangle);
+        // Earth bends away at the picture's edges like the other planets.
+        curve_planet(&big)
     };
 
     let grad_vivid = gradient_rect(bg_w, bg_h, (8, 26, 74), (104, 194, 255));
@@ -66,28 +68,19 @@ fn compute_bg_images_inner() -> BgImages {
 
     let vivid = composite_starfield_gradient(sf, &grad_vivid, bg_w, bg_h, blend_h);
 
-    // Earth's surface, as a planet: the photo's clouds over an ocean and land
-    // (the photo alone is all cloud, and pulled to the sky's colour it read
-    // as fog).
-    let earth_surface = earth_surface(&grad_start);
+    // Earth is the original photo, tinted to the background colour.
     // One per background colour, built side by side (each is a full-size
-    // picture; one after another they took most of the ~1.6 s this took).
+    // picture; one after another they took most of the build's time).
     let palettes: Vec<image::RgbaImage> = std::thread::scope(|scope| {
-        let earth_surface = &earth_surface;
         let grad_start = &grad_start;
         let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&(pr, pg, pb)| scope.spawn(move || {
-        let mut tinted = grad_start.clone();
-        let hz = (bg_h as f32 * EARTH_HORIZON) as u32;
-        for (x, y, px) in tinted.enumerate_pixels_mut() {
-            // The air keeps the sky's strong tint, as it always had; the
-            // ground only a little of it, so it keeps its own colours.
-            let ground = earth_surface.get_pixel(x, y);
-            let g = ((y as f32 - (hz as f32 - 8.0)) / 14.0).clamp(0.0, 1.0);
-            let air = [px[0] as f32 * 0.30 + pr as f32 * 0.70, px[1] as f32 * 0.30 + pg as f32 * 0.70, px[2] as f32 * 0.30 + pb as f32 * 0.70];
-            let land = [ground[0] as f32 * 0.78 + pr as f32 * 0.22, ground[1] as f32 * 0.78 + pg as f32 * 0.22, ground[2] as f32 * 0.78 + pb as f32 * 0.22];
-            for i in 0..3 { px[i] = (air[i] + (land[i] - air[i]) * g).min(255.0) as u8; }
-        }
-        composite_starfield_gradient(sf, &tinted, bg_w, bg_h, blend_h)
+            let mut tinted = grad_start.clone();
+            for px in tinted.pixels_mut() {
+                px[0] = (px[0] as f32 * 0.30 + pr as f32 * 0.70).min(255.0) as u8;
+                px[1] = (px[1] as f32 * 0.30 + pg as f32 * 0.70).min(255.0) as u8;
+                px[2] = (px[2] as f32 * 0.30 + pb as f32 * 0.70).min(255.0) as u8;
+            }
+            composite_starfield_gradient(sf, &tinted, bg_w, bg_h, blend_h)
         })).collect();
         handles.into_iter().map(|h| h.join().expect("palette")).collect()
     });
@@ -119,100 +112,33 @@ fn compute_bg_images_inner() -> BgImages {
     BgImages { vivid, vivid_flip, palettes, palettes_flip, space, transparent_stars }
 }
 
+/// The same gentle limb curve the generated planets have
+/// (`examples/make_planets_photo.rs`, `curve` 45): each column of the photo
+/// moved down by the curve at its place across, fully at the horizon and
+/// below, easing to nothing a good way up the sky, so the planet bends away
+/// at both edges while the sky above is left as it was.
+/// How far the planet's limb drops at the picture's edges (sky px).
+pub(crate) const PLANET_CURVE: f32 = 45.0;
+
+fn curve_planet(src: &image::RgbaImage) -> image::RgbaImage {
+    const CURVE: f32 = PLANET_CURVE;
+    let (w, h) = src.dimensions();
+    let hz = crate::scenes::game::planet::HORIZON_ROW * h as f32 / VH;
+    let from = hz * 0.35;
+    image::RgbaImage::from_fn(w, h, |x, y| {
+        let u = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
+        let t = ((y as f32 - from) / (hz - from)).clamp(0.0, 1.0);
+        let k = t * t * (3.0 - 2.0 * t);
+        let sy = (y as f32 - CURVE * (h as f32 / VH) * u * u * k).round().clamp(0.0, (h - 1) as f32) as u32;
+        *src.get_pixel(x, sy)
+    })
+}
+
 /// Earth's daytime sky picture for a background (Earth's night is built
 /// from it, so the two always match).
 pub fn earth_day_sky(bg_sel: usize) -> Arc<image::RgbaImage> {
     let imgs = BG_IMAGES.get_or_init(compute_bg_images);
     imgs.palettes[bg_sel.min(imgs.palettes.len() - 1)].clone()
-}
-
-/// Where the photo's ground begins (a share of the sky picture's height).
-const EARTH_HORIZON: f32 = 0.825;
-
-/// Earth's ground for the sky picture (rows above the horizon are left
-/// black, unused): the photo's own clouds, white and lit, over a deep blue
-/// ocean with continents on it, laid out in perspective (a camera above a
-/// plane, as the horizon photo was taken), dimming with distance into haze.
-fn earth_surface(photo: &image::RgbaImage) -> image::RgbaImage {
-    let (w, h) = photo.dimensions();
-    let hz = h as f32 * EARTH_HORIZON;
-    // The photo is an upscaled GIF: blur away its palette steps before
-    // reading cloud from it, or every cloud edge is a staircase.
-    let photo = image::imageops::blur(photo, 5.0);
-    let y0 = (hz as u32).saturating_sub(10);
-    // Rows are independent: split them across the cores.
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()) as u32;
-    let per = ((h - y0) + threads - 1) / threads;
-    let rows: Vec<(u32, Vec<[u8; 4]>)> = std::thread::scope(|scope| {
-        let photo = &photo;
-        let handles: Vec<_> = (0..threads).map(|t| scope.spawn(move || {
-            ((y0 + t * per)..(y0 + (t + 1) * per).min(h))
-                .map(|y| (y, earth_surface_row(photo, y, hz)))
-                .collect::<Vec<_>>()
-        })).collect();
-        handles.into_iter().flat_map(|h| h.join().expect("earth rows")).collect()
-    });
-    let mut out = image::RgbaImage::new(w, h);
-    for (y, row) in rows {
-        for (x, p) in row.into_iter().enumerate() { out.put_pixel(x as u32, y, image::Rgba(p)); }
-    }
-    out
-}
-
-/// One row of Earth's ground (see `earth_surface`).
-fn earth_surface_row(photo: &image::RgbaImage, y: u32, hz: f32) -> Vec<[u8; 4]> {
-    let (w, h) = photo.dimensions();
-    let hash = |x: i32, y: i32, s: u32| -> f32 {
-        let mut v = (x as u32).wrapping_mul(0x8DA6_B343) ^ (y as u32).wrapping_mul(0xD816_3841) ^ s.wrapping_mul(0xCB1A_B31F);
-        v ^= v >> 13; v = v.wrapping_mul(0x5bd1_e995); v ^= v >> 15;
-        (v & 0xFFFF) as f32 / 65535.0
-    };
-    let noise = |x: f32, y: f32, s: u32| -> f32 {
-        let (xi, yi) = (x.floor() as i32, y.floor() as i32);
-        let (fx, fy) = (x - x.floor(), y - y.floor());
-        let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-        let a = hash(xi, yi, s) + (hash(xi + 1, yi, s) - hash(xi, yi, s)) * sx;
-        let b = hash(xi, yi + 1, s) + (hash(xi + 1, yi + 1, s) - hash(xi, yi + 1, s)) * sx;
-        a + (b - a) * sy
-    };
-    // Octaves finer than a pixel of ground there are left out (no shimmer).
-    let fbm = |x: f32, y: f32, s: u32, fp: f32| -> f32 {
-        let (mut sum, mut amp, mut f, mut norm) = (0.0, 0.5, 1.0, 0.0);
-        for o in 0..6 {
-            if 1.0 / f < fp * 2.0 { break; }
-            sum += noise(x * f, y * f, s + o) * amp; norm += amp; amp *= 0.5; f *= 2.03;
-        }
-        if norm > 0.0 { sum / norm } else { 0.5 }
-    };
-    let below = (y as f32 + 0.5 - hz).max(0.35);
-    let z = h as f32 / below;
-    let fp = (z * z / h as f32).max(z / h as f32);
-    let haze = 1.0 - (-z * 0.004).exp();
-    (0..w).map(|x| {
-        let gx = (x as f32 + 0.5 - w as f32 * 0.5) * z / h as f32;
-        // Continents: low-frequency shapes, coasts broken up.
-        let land = fbm(gx * 0.03 + 11.0, z * 0.03, 7, fp * 0.03);
-        // Not out at the horizon: there a coast is thinner than a pixel and
-        // came out as stray streaks.
-        let far = ((z - 25.0) / 40.0).clamp(0.0, 1.0);
-        let is_land = ((land - 0.50) / 0.03).clamp(0.0, 1.0) * (1.0 - far);
-        let veg = fbm(gx * 0.3, z * 0.3, 8, fp * 0.3);
-        let ocean = [10.0 + 14.0 * veg, 38.0 + 22.0 * veg, 84.0 + 34.0 * veg];
-        let terrain = [52.0 + 70.0 * veg, 74.0 + 50.0 * veg, 44.0 + 22.0 * veg];
-        let mut c = [0.0f32; 3];
-        for i in 0..3 { c[i] = ocean[i] + (terrain[i] - ocean[i]) * is_land; }
-        // The photo's clouds over it: its bright parts are cloud tops.
-        let p = photo.get_pixel(x, y);
-        let l = (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
-        let cloud = ((l - 0.68) / 0.24).clamp(0.0, 1.0);
-        let cloud = cloud * cloud * (3.0 - 2.0 * cloud);
-        let white = [235.0 * l + 20.0, 240.0 * l + 18.0, 250.0 * l + 12.0];
-        for i in 0..3 { c[i] += (white[i] - c[i]) * cloud; }
-        // Far off, the air thickens over it.
-        let hz_col = [150.0, 175.0, 215.0];
-        for i in 0..3 { c[i] += (hz_col[i] - c[i]) * haze * 0.85; }
-        [c[0].min(255.0) as u8, c[1].min(255.0) as u8, c[2].min(255.0) as u8, 255]
-    }).collect()
 }
 
 /// The sky with a SKY planet other than Earth (and its flip): the planet's
@@ -1240,6 +1166,15 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             canvas.set_var("space_zoom_mode", 3);
             canvas.set_var("asteroid_hooks_on", true);
             canvas.set_var("boss_mode_cleared", false);
+            // The boss bar's damage chip (`boss::arena::tick_boss_hud`).
+            canvas.set_var("boss_hp_trail", 0.0f32);
+            canvas.set_var("boss_hp_last", 0.0f32);
+            canvas.set_var("boss_hp_hold", 0i32);
+            canvas.set_var("boss_hp_flash", 0i32);
+            canvas.set_var("boss_hp_drawn", -1i32);
+            canvas.set_var("juice_hitstop", 0i32);
+            super::boss::buff_orb::init_vars(canvas);
+            canvas.set_var(super::boss::serpent::KILL_IMMUNE_VAR, 0i32);
             canvas.set_var("start_orbit_ticks", 0i32);
             canvas.set_var("start_follow_force_ticks", 0i32);
             canvas.set_var("start_zoom_recover_ticks", 0i32);
@@ -1831,7 +1766,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 decor: Vec::new(), decor_cam_prev: None, decor_player_prev_x: None, decor_travel: 0.0,
                 decor_next_at: 0.0, decor_last_kind: None, decor_ticks: 0,
                 titan_charged: false, titan_burn_timer: 0, titan_guide_node: String::new(),
-                titan_reshelter: false, grab_lockout_ticks: 0,
+                titan_reshelter: false, titan_volley_next: false, grab_lockout_ticks: 0,
                 boss_contact_cooldown: 0,
                 conductor_beat_phase: 0.0,
                 conductor_beat_clock: None,

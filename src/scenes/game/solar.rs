@@ -423,6 +423,7 @@ fn draw_flare_overlay(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         FlarePhase::Idle => {
             set_overlay(c, 0.0, (0, 0, 0));
             set_flare_banner(c, None);
+            hide_flare_wall(c);
             return;
         }
         FlarePhase::Warning => {
@@ -476,13 +477,28 @@ fn draw_flare_overlay(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let x0 = c.get_f32("flare_wall_x0");
         let sweep_x = x0 + FLARE_WALL_SPEED * elapsed as f32;
         let py = cam_cy;
-        c.push_effect(
+        if let Some(o) = c.get_game_object_mut("flare_wall") {
+            o.position = (sweep_x - w * 0.5, py - h * 0.5);
+            o.size = (w, h);
+            o.visible = true;
+        }
+        c.attach_effect(
+            "flare_wall",
             // Its own clock (seconds into the flare), never the global one.
             Effect::SolarFront { intensity: 1.0, aspect: h / w, time: (FLARE_ACTIVE_TICKS - active_left) as f32 / 60.0 },
             EffectColor::srgb(1.0, 0.55, 0.16),
-            (sweep_x, py),
             (w, h),
         );
+    } else {
+        hide_flare_wall(c);
+    }
+}
+
+/// Take the flare's wall down (its effect persists until cleared).
+fn hide_flare_wall(c: &mut Canvas) {
+    if c.get_game_object("flare_wall").is_some_and(|o| o.visible) {
+        c.clear_effect("flare_wall");
+        if let Some(o) = c.get_game_object_mut("flare_wall") { o.visible = false; }
     }
 }
 
@@ -515,8 +531,12 @@ fn set_flare_banner(c: &mut Canvas, text: Option<&str>) {
     let last = c.get_var("flare_banner_text");
     let unchanged = matches!(&last, Some(Value::Str(s)) if s == text);
     let scale = c.virtual_scale();
+    // In a fight the boss's name sits where the banner does (the Flare
+    // Titan's own flares used to print over it): drop below it there.
+    let y = if c.get_bool("boss_active") { VH * 0.235 } else { VH * 0.16 };
     if let Some(obj) = c.get_game_object_mut("flare_banner") {
         obj.visible = true;
+        obj.position.1 = y;
         if unchanged {
             return;
         }

@@ -75,12 +75,16 @@ pub fn night_image(bg_sel: usize) -> image::RgbaImage {
     let band = image::imageops::crop_imm(&*day, 0, top_px, day.width(), day.height() - top_px).to_image();
     let band = image::imageops::resize(&band, IMG_W, IMG_H, image::imageops::FilterType::Triangle);
     let top = (TOP_ROW / 2.0) as u32;
-    let horizon = HORIZON_ROW / 2.0;
+    let horizon_flat = HORIZON_ROW / 2.0;
     let full_h = (VH / 2.0) as f32;
     let mut img = image::RgbaImage::new(IMG_W, IMG_H);
     for py in 0..IMG_H {
         let row = (py + top) as f32;
         for px in 0..IMG_W {
+            // The day picture's planet curves away at the edges
+            // (`build_scene::curve_planet`): the ground starts lower there.
+            let u = (px as f32 + 0.5) / IMG_W as f32 * 2.0 - 1.0;
+            let horizon = horizon_flat + crate::scenes::game::build_scene::PLANET_CURVE * 0.5 * u * u;
             if row < horizon {
                 // The air: dimmed, most near the horizon.
                 let k = smooth(top as f32, horizon, row);

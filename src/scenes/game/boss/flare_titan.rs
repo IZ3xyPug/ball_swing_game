@@ -51,9 +51,9 @@ fn titan_part_hit_r(i: usize) -> f32 {
 }
 
 /// Ticks a part rests between prominences, staggered per vent.
-fn titan_idle_len(i: usize) -> u32 {
+fn titan_idle_len(i: usize, alone: bool) -> u32 {
     if i == TITAN_CORE_IDX {
-        return TITAN_CORE_IDLE_TICKS;
+        return if alone { TITAN_CORE_IDLE_TICKS_ALONE } else { TITAN_CORE_IDLE_TICKS };
     }
     TITAN_VENT_IDLE_TICKS + (i as u32 * 37) % 71
 }
@@ -92,12 +92,17 @@ pub(crate) fn titan_arc_rise(from: (f32, f32), to: (f32, f32), core: (f32, f32))
 
 /// Advance the clock one phase. Pure: (next phase, its length, a flare
 /// began, the vent window began).
-pub(crate) fn titan_next_phase(clock: u8, core_phase: bool) -> (u8, u32) {
+pub(crate) fn titan_next_phase(clock: u8, dead_vents: usize) -> (u8, u32) {
+    let calm = if dead_vents >= TITAN_VENTS {
+        TITAN_CALM_TICKS_CORE
+    } else {
+        TITAN_CALM_TICKS - TITAN_CALM_PER_VENT * dead_vents as u32
+    };
     match clock {
         CLOCK_CALM => (CLOCK_KINDLE, TITAN_KINDLE_TICKS),
         CLOCK_KINDLE => (CLOCK_FLARE, TITAN_FLARE_TICKS),
         CLOCK_FLARE => (CLOCK_VENT, TITAN_VENT_TICKS),
-        _ => (CLOCK_CALM, if core_phase { TITAN_CALM_TICKS_CORE } else { TITAN_CALM_TICKS }),
+        _ => (CLOCK_CALM, calm),
     }
 }
 
@@ -226,6 +231,11 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 p.post_attack = false;
                 p.beam_hit_done = false;
             }
+            // TITAN_CORE_ONLY=1 (headless): the vents already gone, to watch
+            // the lone core.
+            if std::env::var("TITAN_CORE_ONLY").is_ok() {
+                for p in s.boss_parts.iter_mut().take(TITAN_VENTS) { p.alive = false; p.hp = 0; }
+            }
             s.boss_kind.name()
         };
         hide_titan(c);
@@ -268,7 +278,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 
     // ── Clocks ─────────────────────────────────────────────────────────────
-    let (px, py, pvx, pvy, buffed) = {
+    let (px, py, pvx, pvy, buffed, hit_dmg) = {
         let mut s = st.lock().unwrap();
         s.boss_entry_ticks = s.boss_entry_ticks.saturating_add(1);
         if s.boss_pattern_cooldown > 0 { s.boss_pattern_cooldown -= 1; }
@@ -286,7 +296,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             // boss's paths, not the player's survival.
             s.hearts = s.hearts.max(3);
         }
-        (s.px, s.py, s.vx, s.vy, s.buff_active())
+        (s.px, s.py, s.vx, s.vy, s.buff_active(), crate::scenes::game::boss::common::strike_damage(&s))
     };
     if check || reach {
         c.set_var("debug_force_buff", true);
@@ -307,7 +317,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     // ── Phase gating ───────────────────────────────────────────────────────
     // Every vent is live from the start; the core is shielded until they are
     // all dead. Half of them dead and the Titan starts HUNTING shelter.
-    let (core_phase, escalated) = {
+    let (core_phase, dead_vents) = {
         let mut s = st.lock().unwrap();
         let live = (0..TITAN_VENTS).filter(|&i| s.boss_parts[i].alive).count();
         let core = &mut s.boss_parts[TITAN_CORE_IDX];
@@ -316,7 +326,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             if check { eprintln!("titan-check: core exposed"); }
             super::start_phase_cine(&mut s, CineStyle::Flare, 1);
         }
-        (live == 0, live <= TITAN_VENTS / 2)
+        (live == 0, TITAN_VENTS - live)
     };
 
     // ── The clock ──────────────────────────────────────────────────────────
@@ -326,7 +336,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             s.titan_clock_ticks -= 1;
         }
         if s.titan_clock_ticks == 0 {
-            let (next, len) = titan_next_phase(s.titan_clock, core_phase);
+            let (next, len) = titan_next_phase(s.titan_clock, dead_vents);
             s.titan_clock = next;
             s.titan_clock_ticks = len;
             if next == CLOCK_KINDLE {
@@ -342,7 +352,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 // fight built on flares would be a lie.
                 s.flare_wards_left = s.perm_flare_wards;
             }
-            if check {
+            if check || std::env::var("TITAN_CORE_ONLY").is_ok() {
                 let label = ["calm", "kindle", "flare", "vent"][next as usize];
                 eprintln!("titan-check: {label} (flare {})", s.titan_flares);
             }
@@ -454,19 +464,32 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         strike: Option<(f32, f32)>,
         landed: Option<(f32, f32)>,
         closing: Option<f32>,
+        /// A dead vent's slot carrying one of the volley's extra arcs: the
+        /// arc, its zone and its hit, and no part.
+        ghost: bool,
     }
     let frames: Vec<Frame> = {
         let mut s = st.lock().unwrap();
         let orbit = s.titan_orbit;
         let cooldown_ok = s.boss_pattern_cooldown == 0;
         let calm = clock == CLOCK_CALM;
-        let hunting = clock == CLOCK_FLARE && escalated;
+        // Through the flare's warning and burn the star does nothing else:
+        // no throws begin, a throw winding up is called off, and one already
+        // in the air does no harm. Its parts used to hunt the player at
+        // their shelter through the flare, which made sheltering pointless.
+        let quiet = matches!(clock, CLOCK_KINDLE | CLOCK_FLARE);
+        let hunting = false;
+        let mut volley: Option<((f32, f32), (f32, f32), (f32, f32))> = None;
+        let s_volley_next = s.titan_volley_next;
+        let mut s_volley_flip = false;
         let vent_open = clock == CLOCK_VENT;
         let vent_closing = 1.0 - clock_left as f32 / TITAN_VENT_TICKS as f32;
         let tel_shown = TITAN_ARC_TELEGRAPH_TICKS - TITAN_TELEGRAPH_CLEAR;
         let mut began = false;
         let mut frames = Vec::with_capacity(s.boss_parts.len());
         for i in 0..s.boss_parts.len() {
+            let ghost = core_phase && i != TITAN_CORE_IDX && !s.boss_parts[i].alive
+                && s.boss_parts[i].state != PartState::Idle;
             let ring = if i == TITAN_CORE_IDX {
                 (bcx, bcy)
             } else {
@@ -478,7 +501,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let holding = matches!(q.state, PartState::Telegraph | PartState::Attack | PartState::Recover);
                 if i == TITAN_CORE_IDX {
                     (bcx, bcy)
-                } else if q.alive && holding {
+                } else if (q.alive || ghost) && holding {
                     q.path_start
                 } else if q.alive && q.state == PartState::Idle && q.post_attack
                     && q.state_ticks < TITAN_REJOIN_TICKS
@@ -496,28 +519,32 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             };
             let p = &mut s.boss_parts[i];
             let damaged = p.hp * 2 <= p.max_hp;
-            if !p.alive {
+            if !p.alive && !ghost {
                 frames.push(Frame { alive: false, shielded: false, weak_open: false, pos, aim_deg: out_deg,
-                    arc: None, zone: None, windup: false, damaged, strike: None, landed: None, closing: None });
+                    arc: None, zone: None, windup: false, damaged, strike: None, landed: None, closing: None, ghost: false });
                 continue;
             }
-            if p.shielded {
+            if p.shielded && !ghost {
                 p.state = PartState::Idle;
                 p.state_ticks = 0;
                 p.post_attack = false;
                 frames.push(Frame { alive: true, shielded: true, weak_open: false, pos, aim_deg: out_deg,
-                    arc: None, zone: None, windup: false, damaged, strike: None, landed: None, closing: None });
+                    arc: None, zone: None, windup: false, damaged, strike: None, landed: None, closing: None, ghost: false });
                 continue;
             }
             let mut strike = None;
             let mut landed = None;
+            // The lone core, and the volley's arcs (gone once burnt out).
+            let alone = core_phase && i == TITAN_CORE_IDX;
+            let recover_len = if ghost { TITAN_ARC_BURN_TICKS }
+                else if alone { TITAN_RECOVER_TICKS_ALONE } else { TITAN_RECOVER_TICKS };
             match p.state {
                 PartState::Idle => {
                     p.state_ticks += 1;
                     // Calm: on each part's own rest. Hunting: through the
                     // flare, at the shelter the player is holding.
                     let may = cooldown_ok && !began
-                        && ((calm && p.state_ticks >= titan_idle_len(i))
+                        && (((calm || (alone && vent_open)) && p.state_ticks >= titan_idle_len(i, core_phase))
                             || (hunting && p.state_ticks >= 30));
                     if may {
                         let lead = if hunting { 0.0 } else { TITAN_AIM_LEAD };
@@ -540,8 +567,18 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                         p.post_attack = false;
                         p.beam_hit_done = false;
                         began = true;
-                        if check && hunting { eprintln!("titan-check: part {i} hunts the shelter"); }
+                        // The lone core: every other throw is the volley.
+                        if core_phase && i == TITAN_CORE_IDX {
+                            if s_volley_next { volley = Some((pos, mouth, aim)); }
+                            s_volley_flip = true;
+                        }
                     }
+                }
+                PartState::Telegraph if quiet => {
+                    // Called off: the flare is coming.
+                    p.state = PartState::Idle;
+                    p.state_ticks = 0;
+                    p.post_attack = false;
                 }
                 PartState::Telegraph => {
                     p.state_ticks += 1;
@@ -592,15 +629,20 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                             strike = Some(if n > 0.001 { (dx / n, dy / n) } else { (0.0, -1.0) });
                         }
                     }
-                    if p.state_ticks >= TITAN_RECOVER_TICKS {
+                    if p.state_ticks >= recover_len {
                         p.state = PartState::Idle;
                         p.state_ticks = 0;
                     }
                 }
             }
+            // Harmless through the flare (see `quiet`).
+            if quiet && strike.is_some() {
+                if check || std::env::var("TITAN_CORE_ONLY").is_ok() { eprintln!("titan-check: a strike during the flare did no harm"); }
+                strike = None;
+            }
             // Open while it cools after a throw, and — every live part at
-            // once — through the vent window.
-            let weak_open = p.state == PartState::Recover || (vent_open && p.state == PartState::Idle);
+            // once — through the vent window. A volley's arc is never open.
+            let weak_open = !ghost && (p.state == PartState::Recover || (vent_open && p.state == PartState::Idle));
             // Window bookkeeping for the reach check: `weakpoint_window`
             // counts ticks open, `attack_timer` hits landed in this window.
             if p.weakpoint_open && !weak_open {
@@ -619,13 +661,13 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 None
             } else {
                 let rec_left = if p.state == PartState::Recover {
-                    TITAN_RECOVER_TICKS.saturating_sub(p.state_ticks)
+                    recover_len.saturating_sub(p.state_ticks)
                 } else {
                     0
                 };
                 let vent_left = if vent_open { clock_left } else { 0 };
                 if rec_left >= vent_left {
-                    Some(p.state_ticks as f32 / TITAN_RECOVER_TICKS as f32)
+                    Some(p.state_ticks as f32 / recover_len as f32)
                 } else {
                     Some(vent_closing)
                 }
@@ -655,12 +697,34 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 out_deg
             };
             frames.push(Frame {
-                alive: true, shielded: false, weak_open, pos, aim_deg, arc, zone,
-                windup: path_up, damaged, strike, landed, closing,
+                alive: !ghost, shielded: false, weak_open, pos, aim_deg, arc, zone,
+                windup: path_up && !ghost, damaged, strike, landed, closing, ghost,
             });
         }
         if began {
-            s.boss_pattern_cooldown = if hunting { TITAN_HUNT_COOLDOWN } else { TITAN_PATTERN_COOLDOWN };
+            s.boss_pattern_cooldown = if hunting { TITAN_HUNT_COOLDOWN }
+                else if core_phase { TITAN_PATTERN_COOLDOWN_ALONE } else { TITAN_PATTERN_COOLDOWN };
+        }
+        if s_volley_flip { s.titan_volley_next = !s.titan_volley_next; }
+        // The Prominence Volley: two dead vents' slots carry an arc each,
+        // either side of the core's own, thrown with it.
+        if let Some((from, mouth, aim)) = volley {
+            for (slot, side) in [(0usize, -1.0f32), (1, 1.0)] {
+                let target = (
+                    (aim.0 + side * TITAN_VOLLEY_SPREAD).clamp(zx1 + 400.0, zx2 - 400.0),
+                    aim.1,
+                );
+                let p = &mut s.boss_parts[slot];
+                p.attack_start = mouth;
+                p.target = target;
+                p.beam_curve = titan_arc_rise(mouth, target, (bcx, bcy));
+                p.path_start = from;
+                p.state = PartState::Telegraph;
+                p.state_ticks = 0;
+                p.post_attack = false;
+                p.beam_hit_done = false;
+            }
+            if check || std::env::var("TITAN_CORE_ONLY").is_ok() { eprintln!("titan-check: prominence volley"); }
         }
         frames
     };
@@ -738,12 +802,13 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if !f.alive {
             c.clear_effect(&part);
             crate::scenes::game::fx::clear_windup(c, &part);
-            for id in [&part, &arc_id, &zone_id] {
+            let ids: &[&String] = if f.ghost { &[&part] } else { &[&part, &arc_id, &zone_id] };
+            for id in ids {
                 c.clear_effect(id);
                 if let Some(o) = c.get_game_object_mut(id) { o.visible = false; }
             }
-            continue;
-        }
+            if !f.ghost { continue; }
+        } else {
         any_alive = true;
 
         if let Some(o) = c.get_game_object_mut(&part) {
@@ -785,6 +850,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 Some(k) => crate::scenes::game::fx::attach_windup(c, &part, (size, size), TITAN_MARKER_WINDUP_RGB, k),
                 None => crate::scenes::game::fx::clear_windup(c, &part),
             }
+        }
         }
 
         // The prominence: its path while it winds up, the plasma in flight,
@@ -867,6 +933,9 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
 
+        // A volley's arc has no part to touch.
+        if f.ghost { continue; }
+
         // SOLID: bounce off every part. Open and charged, a hit; closed, the
         // contact penalty (charged, just the bounce).
         if check && f.weak_open && buffed {
@@ -879,7 +948,8 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if let Some(normal) = crate::scenes::game::boss::common::bounce_off_part(
             c, st, f.pos, titan_part_hit_r(i))
         {
-            if f.weak_open && buffed {
+            // Open: a hit, at any speed, for 1 (see `strike_damage`).
+            if let (true, Some(dmg)) = (f.weak_open, hit_dmg) {
                 let mut landed = false;
                 {
                     let mut s = st.lock().unwrap();
@@ -890,8 +960,8 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                             if reach && p.attack_timer == 1 {
                                 eprintln!("reach: part {i} first hit {} ticks into its window", p.weakpoint_window);
                             }
-                            p.hp -= 1;
-                            if check { eprintln!("titan-check: hit part {i} (hp {} -> {})", p.hp + 1, p.hp); }
+                            p.hp -= dmg;
+                            if check { eprintln!("titan-check: hit part {i} (hp {} -> {})", p.hp + dmg, p.hp); }
                             if p.hp <= 0 {
                                 p.alive = false;
                                 if check { eprintln!("titan-check: part {i} destroyed"); }
@@ -930,7 +1000,9 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     {
         let mut s = st.lock().unwrap();
         s.boss_hp = boss_total_hp(&s);
-        s.boss_hp_max = s.boss_hp.max(1);
+        // Never lowered mid-fight (lowering it to the current health every
+        // frame kept the bar full whatever was hit): set at the fight's start.
+        s.boss_hp_max = s.boss_hp_max.max(s.boss_hp).max(1);
     }
 
     // ── Win ────────────────────────────────────────────────────────────────
@@ -963,14 +1035,23 @@ mod tests {
 
     #[test]
     fn the_clock_runs_calm_kindle_flare_vent_and_round_again() {
-        let (k, n) = titan_next_phase(CLOCK_CALM, false);
+        let (k, n) = titan_next_phase(CLOCK_CALM, 0);
         assert_eq!((k, n), (CLOCK_KINDLE, TITAN_KINDLE_TICKS));
-        let (f, n) = titan_next_phase(k, false);
+        let (f, n) = titan_next_phase(k, 0);
         assert_eq!((f, n), (CLOCK_FLARE, TITAN_FLARE_TICKS));
-        let (v, n) = titan_next_phase(f, false);
+        let (v, n) = titan_next_phase(f, 0);
         assert_eq!((v, n), (CLOCK_VENT, TITAN_VENT_TICKS));
-        assert_eq!(titan_next_phase(v, false), (CLOCK_CALM, TITAN_CALM_TICKS));
-        assert_eq!(titan_next_phase(v, true), (CLOCK_CALM, TITAN_CALM_TICKS_CORE), "the exposed core flares sooner");
+        assert_eq!(titan_next_phase(v, 0), (CLOCK_CALM, TITAN_CALM_TICKS));
+        // Every vent lost brings the next flare sooner, and the lone core
+        // sooner than any.
+        let mut last = u32::MAX;
+        for dead in 0..=TITAN_VENTS {
+            let (c, n) = titan_next_phase(v, dead);
+            assert_eq!(c, CLOCK_CALM);
+            assert!(n < last, "{dead} dead: {n} ticks of calm, not sooner than {last}");
+            last = n;
+        }
+        assert_eq!(titan_next_phase(v, TITAN_VENTS).1, TITAN_CALM_TICKS_CORE);
         // The solar system's wash and banner are normalised to ITS lengths.
         assert_eq!(TITAN_KINDLE_TICKS, FLARE_WARN_TICKS);
         assert_eq!(TITAN_FLARE_TICKS, FLARE_ACTIVE_TICKS);

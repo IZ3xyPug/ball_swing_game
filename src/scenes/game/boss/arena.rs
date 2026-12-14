@@ -382,12 +382,29 @@ pub(crate) fn tick_boss_zone_entry(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         s.boss_cleared = false;
         s.boss_entry_ticks = 0;
         s.boss_phase = 0.0;
-        s.boss_hp = BOSS_MAX_HP;
-        s.boss_hp_max = BOSS_MAX_HP;
+        // A part-built boss's health is its parts'; the bar measures against
+        // that, set once here (the fights only ever raise it).
+        let parts_hp = boss_total_hp(&s);
+        s.boss_hp = if s.boss_parts.is_empty() { BOSS_MAX_HP } else { parts_hp };
+        s.boss_hp_max = s.boss_hp.max(1);
         s.boss_shoot_timer = BOSS_SHOOT_INTERVAL;
+        let kind = s.boss_kind;
         drop(s);
         if let Some(obj) = c.get_game_object_mut("boss_hp_bar") {
             obj.visible = true;
+        }
+        // The name, from the moment the bar shows. Each fight writes it again
+        // (same text, same colour) when it sets up, but the Sun Devourer only
+        // did so once it appeared: the whole entry stasis showed the bar with
+        // no name under it, or in a boss rush the LAST boss's name.
+        if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
+            let sc = c.virtual_scale();
+            let (r, g, b) = boss_accent(kind);
+            if let Some(obj) = c.get_game_object_mut("boss_name_text") {
+                obj.set_drawable(Box::new(crate::objects::ui_text_spec(
+                    kind.name(), &font, 42.0 * sc, Color(r, g, b, 255), 1000.0 * sc,
+                )));
+            }
         }
         return;
     }
@@ -622,8 +639,9 @@ pub(crate) fn spawn_arena_tether_nodes(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let frac = row as f32 / (rows - 1).max(1) as f32;
         let hy = BOSS_ARENA_NODE_Y_TOP - frac * BOSS_ARENA_PLAY_H;
         let hx = zx1 + zone_w * (0.5 + (col as f32 - (cols as f32 - 1.0) * 0.5) * 0.22);
-        // Every third node is a buff node so the player can get a buff mid-fight.
-        activate_arena_tether_node(c, &mut *s, id, hx, hy, i % 3 == 0);
+        // No buff nodes any more: the buff is the floating orb
+        // (`buff_orb.rs`), a reward rather than the key to every hit.
+        activate_arena_tether_node(c, &mut *s, id, hx, hy, false);
     }
 
     // Staggered gap-fill nodes in the wide gaps between the main columns:
@@ -774,7 +792,8 @@ pub(crate) fn enter_boss_stasis(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 &font,
                 52.0 * scale,
                 Color(200, 235, 255, 255),
-                1300.0 * scale,
+                // The box's own width: narrower, the text centred 350 px left.
+                2000.0 * scale,
             )));
             obj.visible = true;
         }
@@ -1124,41 +1143,115 @@ pub(crate) fn complete_boss_finish(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     c.set_var("bosses_defeated", Value::I32(index as i32));
 }
 
-pub(crate) fn tick_boss_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let mut s = st.lock().unwrap();
-    if !s.boss_active { return; }
-
-    let hp    = s.boss_hp;
-    c.set_var("boss_hp", Value::I32(hp));
-    let dirty = hp != s.hud_last_boss_hp;
-    if !dirty { return; }
-    s.hud_last_boss_hp = hp;
-    let hp_max = s.boss_hp_max;
-    drop(s);
-
-    // Against the boss's OWN maximum, not the global constant — see
-    // `State::boss_hp_max`.
-    let fill = (hp as f32 / hp_max.max(1) as f32).clamp(0.0, 1.0);
-    let w = BOSS_HP_BAR_W as u32;
-    let h = BOSS_HP_BAR_H as u32;
-    let fill_px = (fill * w as f32).round() as u32;
-
-    let mut img = image::RgbaImage::new(w, h);
-    for row in 0..h {
-        for col in 0..w {
-            let color = if col < fill_px {
-                image::Rgba([C_BOSS_HP_FILL.0, C_BOSS_HP_FILL.1, C_BOSS_HP_FILL.2, 255])
-            } else {
-                image::Rgba([C_BOSS_HP_BG.0, C_BOSS_HP_BG.1, C_BOSS_HP_BG.2, 200])
-            };
-            img.put_pixel(col, row, color);
-        }
+/// Each boss's colour, for its health bar (its name is drawn in it too).
+fn boss_accent(kind: BossKind) -> (u8, u8, u8) {
+    match kind {
+        BossKind::Colossus => (200, 60, 220),
+        BossKind::GravityWeaver => WEAVER_SRGB,
+        BossKind::FlareTitan => TITAN_SRGB,
+        BossKind::Conductor => (90, 220, 200),
+        BossKind::Magnetar => MAGNETAR_SRGB,
+        BossKind::SunDevourer => DEVOURER_SRGB,
+        BossKind::Serpent => (130, 255, 170),
     }
+}
 
+/// The boss's health bar: a dark rounded backing with a thin rim and tick
+/// marks every tenth, the fill shaded in the boss's colour, and the health a
+/// hit just took left standing as a pale "chip" that drains down to the new
+/// value after a moment, the whole bar flashing white as the hit lands.
+/// Redrawn only while something changes.
+pub(crate) fn tick_boss_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
+    let (hp, hp_max, kind) = {
+        let s = st.lock().unwrap();
+        if !s.boss_active { return; }
+        (s.boss_hp, s.boss_hp_max, s.boss_kind)
+    };
+    c.set_var("boss_hp", Value::I32(hp));
+    let fill = (hp as f32 / hp_max.max(1) as f32).clamp(0.0, 1.0);
+    // The chip: holds where the health was, then drains.
+    let mut trail = c.get_f32("boss_hp_trail");
+    let mut hold = c.get_i32("boss_hp_hold");
+    let mut flash = c.get_i32("boss_hp_flash");
+    let last = c.get_f32("boss_hp_last");
+    if fill < last - 1e-4 {
+        if trail < last { trail = last; }
+        hold = 28;
+        flash = 10;
+    } else if fill > last + 1e-4 || trail < fill {
+        // Healed, or a new fight: no chip.
+        trail = fill;
+    }
+    if hold > 0 { hold -= 1; } else if trail > fill { trail = (trail - 0.006 - (trail - fill) * 0.08).max(fill); }
+    if flash > 0 { flash -= 1; }
+    c.set_var("boss_hp_last", fill);
+    c.set_var("boss_hp_trail", trail);
+    c.set_var("boss_hp_hold", hold);
+    c.set_var("boss_hp_flash", flash);
+    // Redraw only when what is shown changes (quantised).
+    let key = ((fill * 2000.0) as i32, (trail * 2000.0) as i32, flash, kind as i32);
+    let k = key.0 * 7 + key.1 * 131 + key.2 * 9973 + key.3 * 104729;
+    if c.get_i32("boss_hp_drawn") == k && c.get_game_object("boss_hp_bar").is_some_and(|o| o.visible == (fill > 0.0)) { return; }
+    c.set_var("boss_hp_drawn", k);
+    {
+        let mut s = st.lock().unwrap();
+        s.hud_last_boss_hp = hp;
+    }
+    let img = boss_bar_image(fill, trail, flash as f32 / 10.0, boss_accent(kind));
     if let Some(obj) = c.get_game_object_mut("boss_hp_bar") {
         obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (BOSS_HP_BAR_W, BOSS_HP_BAR_H), 0.0), image: img.into(), color: None });
-        obj.visible = fill > 0.0;
+        obj.visible = fill > 0.0 || trail > 0.0;
     }
+}
+
+/// The bar's picture (`BOSS_HP_BAR_W` x `BOSS_HP_BAR_H`).
+pub(crate) fn boss_bar_image(fill: f32, trail: f32, flash: f32, accent: (u8, u8, u8)) -> image::RgbaImage {
+    let (w, h) = (BOSS_HP_BAR_W as u32, BOSS_HP_BAR_H as u32);
+    let (wf, hf) = (w as f32, h as f32);
+    let r = hf * 0.5;
+    let rim = 3.0f32;
+    let a = [accent.0 as f32, accent.1 as f32, accent.2 as f32];
+    image::RgbaImage::from_fn(w, h, |x, y| {
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        // Rounded ends: distance outside the pill.
+        let cx = px.clamp(r, wf - r);
+        let d = ((px - cx).powi(2) + (py - r).powi(2)).sqrt() - r;
+        if d > 0.5 { return image::Rgba([0, 0, 0, 0]); }
+        let edge_a = (0.5 - d).clamp(0.0, 1.0);
+        // The rim.
+        if d > -rim {
+            let c = [a[0] * 0.55 + 70.0, a[1] * 0.55 + 70.0, a[2] * 0.55 + 90.0];
+            return image::Rgba([c[0].min(255.0) as u8, c[1].min(255.0) as u8, c[2].min(255.0) as u8, (230.0 * edge_a) as u8]);
+        }
+        let u = px / wf;
+        let v = py / hf; // 0 top .. 1 bottom
+        let mut c;
+        let mut alpha = 235.0;
+        if u <= fill {
+            // Lit from above, a highlight band near the top.
+            let shade = 1.12 - 0.42 * v + if v > 0.18 && v < 0.34 { 0.18 } else { 0.0 };
+            c = [a[0] * shade, a[1] * shade, a[2] * shade];
+            // Brighter toward the leading edge.
+            let lead = ((u - (fill - 0.02)) / 0.02).clamp(0.0, 1.0);
+            c = [c[0] + 60.0 * lead, c[1] + 60.0 * lead, c[2] + 60.0 * lead];
+        } else if u <= trail {
+            // The chip: pale.
+            c = [245.0, 232.0, 236.0];
+            alpha = 220.0;
+        } else {
+            // The empty bar: dark, faintly in the boss's colour.
+            c = [8.0 + a[0] * 0.08, 6.0 + a[1] * 0.06, 16.0 + a[2] * 0.10];
+            alpha = 215.0;
+        }
+        // Tick marks every tenth.
+        let t = (u * 10.0).fract();
+        if (t < 0.004 || t > 0.996) && u > 0.02 && u < 0.98 && v > 0.22 && v < 0.78 {
+            c = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55];
+        }
+        // The hit flash.
+        c = [c[0] + (255.0 - c[0]) * flash * 0.6, c[1] + (255.0 - c[1]) * flash * 0.6, c[2] + (255.0 - c[2]) * flash * 0.6];
+        image::Rgba([c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, (alpha * edge_a) as u8])
+    })
 }
 
 /// Place a HUD arrow at the screen edge pointing at a world position. If the
@@ -1195,7 +1288,9 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     // Hide everything when the fight is not running.
     if !active || !spawned {
-        if let Some(obj) = c.get_game_object_mut("boss_name_text") { obj.visible = false; }
+        // The name goes with the health bar, which shows from the moment the
+        // arena is entered (before the boss itself has appeared).
+        if let Some(obj) = c.get_game_object_mut("boss_name_text") { obj.visible = active; }
         if let Some(obj) = c.get_game_object_mut("boss_off_arrow") { obj.visible = false; }
         for i in 0..BOSS_GENERATOR_COUNT {
             if let Some(obj) = c.get_game_object_mut(&format!("gen_arrow_{i}")) { obj.visible = false; }

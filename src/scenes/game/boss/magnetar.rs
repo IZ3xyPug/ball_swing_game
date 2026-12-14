@@ -174,7 +174,7 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 
     // ── Clocks ─────────────────────────────────────────────────────────────
-    let (px, py, buffed) = {
+    let (px, py, buffed, hit_dmg) = {
         let mut s = st.lock().unwrap();
         s.boss_entry_ticks = s.boss_entry_ticks.saturating_add(1);
         if s.boss_part_invuln_ticks > 0 { s.boss_part_invuln_ticks -= 1; }
@@ -186,7 +186,7 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if check || reach {
             s.hearts = s.hearts.max(3);
         }
-        (s.px, s.py, s.buff_active())
+        (s.px, s.py, s.buff_active(), crate::scenes::game::boss::common::strike_damage(&s))
     };
     if check || reach {
         c.set_var("debug_force_buff", true);
@@ -603,7 +603,8 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if let Some(normal) = crate::scenes::game::boss::common::bounce_off_part(
             c, st, f.pos, magnetar_part_hit_r(i))
         {
-            if f.weak_open && buffed {
+            // Open: a hit, at any speed, for 1 (see `strike_damage`).
+            if let (true, Some(dmg)) = (f.weak_open, hit_dmg) {
                 let mut landed = false;
                 {
                     let mut s = st.lock().unwrap();
@@ -614,8 +615,8 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                             if reach && p.attack_timer == 1 {
                                 eprintln!("reach: part {i} first hit {} ticks into its window", p.weakpoint_window);
                             }
-                            p.hp -= 1;
-                            if check { eprintln!("magnetar-check: hit part {i} (hp {} -> {})", p.hp + 1, p.hp); }
+                            p.hp -= dmg;
+                            if check { eprintln!("magnetar-check: hit part {i} (hp {} -> {})", p.hp + dmg, p.hp); }
                             if p.hp <= 0 {
                                 p.alive = false;
                                 if check { eprintln!("magnetar-check: part {i} destroyed"); }
@@ -653,7 +654,9 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     {
         let mut s = st.lock().unwrap();
         s.boss_hp = boss_total_hp(&s);
-        s.boss_hp_max = s.boss_hp.max(1);
+        // Never lowered mid-fight (lowering it to the current health every
+        // frame kept the bar full whatever was hit): set at the fight's start.
+        s.boss_hp_max = s.boss_hp_max.max(s.boss_hp).max(1);
     }
 
     if !any_alive {

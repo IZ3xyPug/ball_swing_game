@@ -526,6 +526,8 @@ pub struct State {
     pub titan_guide_node: String,
     /// Flare Titan: top the shelter cover up before this flare.
     pub titan_reshelter: bool,
+    /// The lone core alternates plain throws and the Prominence Volley.
+    pub titan_volley_next: bool,
     /// Ticks the player cannot grab a node: a boss tore the rope off and
     /// holds it off for a moment, so catching yourself is a reaction.
     /// Counted down every tick.

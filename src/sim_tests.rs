@@ -2566,8 +2566,10 @@ fn the_tail_sweep_is_answered_by_elevation() {
 
     // The arc has to cross a meaningful span or it is a poke, not a sweep.
     assert!(SERPENT_SWEEP_ARC > 1.5, "sweep arc {SERPENT_SWEEP_ARC} rad is too narrow");
-    // And its reach must cover a good part of the play band.
-    assert!(SERPENT_SWEEP_RADIUS > 1500.0);
+    // And its reach must cover a good part of the play band: the whip, out
+    // from its pivot to the tail's tip.
+    let reach = (SERPENT_WHIP_PIECES as f32 + 0.5) * SERPENT_SEGMENT_SPACING;
+    assert!(reach > 1500.0, "the whip reaches {reach:.0}px");
 }
 
 #[test]
