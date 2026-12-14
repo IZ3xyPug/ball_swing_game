@@ -61,7 +61,7 @@ fn ocean() -> usize { crate::sky::planet_by_id("ocean").unwrap_or(usize::MAX) }
 
 pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     let mut o = GameObject::new_rect(ctx, ID.to_string(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
         (8.0, 8.0), (-9000.0, -9000.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     o.ignore_zoom = true;
     o.visible = false;
@@ -89,7 +89,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let (r0, r1) = if flipped { (0.0, VH - BAND_TOP) } else { (BAND_TOP, VH) };
     let (iw, ih) = (img.width() as f32, img.height() as f32);
     if let Some(o) = c.get_game_object_mut(ID) {
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (iw, ih), 0.0), image: img, color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (iw, ih), 0.0), image: img, color: None });
         o.position = (ox, oy + r0 * sc);
         o.size = (VW * sc, (r1 - r0) * sc);
         o.rotation = if flipped { 180.0 } else { 0.0 };

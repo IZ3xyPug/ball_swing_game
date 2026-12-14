@@ -141,7 +141,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let t = 1.0 - clap as f32 / COLOSSUS_CLAP_WAVE_TICKS as f32;
         let r = COLOSSUS_CLAP_WAVE_R * t;
         if let Some(o) = c.get_game_object_mut("colossus_clap_wave") {
-            o.set_image(Image { shape: ShapeType::Ellipse(0.0, o.size, 0.0), image: wave_img(),
+            o.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, o.size, 0.0), image: wave_img(),
                 color: Some(Color(255, 255, 255, (255.0 * (1.0 - t * t)) as u8)) });
         }
         if clap == COLOSSUS_CLAP_WAVE_TICKS || f.last_clap == 0 {
@@ -185,7 +185,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if let Some(o) = c.get_game_object_mut(&name) {
             o.clear_glow();
             // A touch wider than the hit band: the soft sheath sits outside it.
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: jet_img(),
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: jet_img(),
                 color: Some(Color(255, 255, 255, (255.0 * flick) as u8)) });
         }
         let c0 = (pos.0 + size.0 * 0.5, pos.1 + size.1 * 0.5);

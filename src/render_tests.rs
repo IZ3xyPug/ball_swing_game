@@ -21,7 +21,7 @@ fn generator(glow: bool) -> GameObject {
     let img = crate::scenes::game::helpers::pl_image_cached(intact, d).expect("generator art decodes");
     let mut g = GameObject::new_rect(
         &mut ctx, "gen".into(),
-        Some(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None }),
         (d, d), (33.0, 33.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0,
     );
     g.gravity = 0.0;

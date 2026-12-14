@@ -362,7 +362,7 @@ fn tick_zone_palette(c: &mut Canvas, st: &Arc<Mutex<State>>, prev_zone: &mut usi
     for sid in &spinners {
         if let Some(obj) = c.get_game_object_mut(sid) {
             let (r, g, b) = spinner_for_zone(zone_idx);
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (SPINNER_W, SPINNER_H), 0.0), image: spinner_cached(SPINNER_W as u32, SPINNER_H as u32, r, g, b), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (SPINNER_W, SPINNER_H), 0.0), image: spinner_cached(SPINNER_W as u32, SPINNER_H as u32, r, g, b), color: None });
         }
     }
 }
@@ -595,7 +595,7 @@ fn add_debug_ring(c: &mut Canvas, cx: f32, cy: f32, r_pixels: u32, rgb: (u8, u8,
         .size(rf * 2.0, rf * 2.0)
         .layer(9990)
         .finish();
-    go.set_image(Image { shape: ShapeType::Rectangle(0.0, (rf * 2.0, rf * 2.0), 0.0), image: Arc::new(img), color: None });
+    go.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (rf * 2.0, rf * 2.0), 0.0), image: Arc::new(img), color: None });
     c.add_game_object(format!("dbg_ring_{idx}"), go);
 }
 

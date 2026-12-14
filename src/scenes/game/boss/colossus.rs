@@ -1249,7 +1249,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                     if let Some(img) =
                         crate::scenes::game::helpers::pl_image_cached(want, part_size)
                     {
-                        obj.set_image(Image {
+                        obj.set_image(Image { recolor: None,
                             shape: ShapeType::Rectangle(0.0, (part_size, part_size), 0.0),
                             image: img, color: None,
                         });

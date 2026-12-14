@@ -726,7 +726,7 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             if f.damaged && !showing_damaged {
                 if let Some(img) = crate::scenes::game::helpers::pl_image_cached(want_art, size) {
                     o.animated_sprite = None;
-                    o.set_image(Image {
+                    o.set_image(Image { recolor: None,
                         shape: ShapeType::Rectangle(0.0, (size, size), 0.0),
                         image: img, color: None,
                     });

@@ -557,7 +557,7 @@ fn place_demo_ring(canvas: &mut Canvas) {
             image::Rgba([col[0], col[1], col[2], a as u8])
         });
         let o = GameObject::build("demo_ring").size(8.0, 8.0)
-            .image(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: std::sync::Arc::new(img), color: None })
+            .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: std::sync::Arc::new(img), color: None })
             .layer(9_000).finish();
         canvas.add_game_object("demo_ring".into(), o);
     }
@@ -1153,7 +1153,7 @@ fn speed_meter(canvas: &mut Canvas, v: f32, peak: f32) {
     let mk = |canvas: &mut Canvas, id: &str, img: std::sync::Arc<image::RgbaImage>| {
         if canvas.get_game_object(id).is_none() {
             let mut o = GameObject::build(id).size(8.0, 8.0)
-                .image(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img, color: None })
+                .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img, color: None })
                 .layer(9_100).ignore_zoom().finish();
             o.unlit = true;
             o.gravity = 0.0;
@@ -1178,7 +1178,7 @@ fn speed_meter(canvas: &mut Canvas, v: f32, peak: f32) {
         if let Some(obj) = canvas.get_game_object_mut(o) {
             let size = obj.size;
             let img = match o { "demo_meter_bg" => solid(20, 16, 40, 210), "demo_meter_fill" => solid(255, 190, 70, 255), _ => solid(255, 255, 255, 255) };
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
         }
     }
     let label = format!("SPEED {:>3}     TOP {:>3}", v.round() as i32, peak.round() as i32);
@@ -1189,7 +1189,7 @@ fn speed_meter(canvas: &mut Canvas, v: f32, peak: f32) {
             o.size = size;
             o.position = ((VW - size.0) * 0.5, by - size.1 - 10.0);
             o.visible = true;
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
         }
     }
 }

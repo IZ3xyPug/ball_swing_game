@@ -403,7 +403,7 @@ fn bright_background_2(w: f32, h: f32) -> Image {
         );
         Arc::new(pixels)
     });
-    Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: Arc::clone(arc), color: None }
+    Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: Arc::clone(arc), color: None }
 }
 
 fn tutorial_apply_page(c: &mut Canvas, page: i32) {
@@ -500,7 +500,7 @@ pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
             }
         }
         let mut win = GameObject::new_rect(ctx, format!("tutorial_window_{i}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (win_w, win_h), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (win_w, win_h), 0.0), image: img.into(), color: None }),
             (win_w, win_h), (win_x, win_y),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         win.visible = i == 0;
@@ -534,7 +534,7 @@ pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
             }
         }
         GameObject::new_rect(ctx, "tutorial_next_btn".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (next_btn_w, next_btn_h), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (next_btn_w, next_btn_h), 0.0), image: img.into(), color: None }),
             (next_btn_w, next_btn_h), (next_btn_x, next_btn_y),
             vec!["ui".into(), "button".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -772,7 +772,7 @@ pub fn build_profile_scene(ctx: &mut Context) -> Scene {
     let confirm_h = 460.0;
     // Full-screen dim backdrop so the dialog clearly sits on top.
     let mut dim = GameObject::new_rect(ctx, "profile_delete_dim".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW + 800.0, VH), 0.0), image: solid(4, 2, 14, 170).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW + 800.0, VH), 0.0), image: solid(4, 2, 14, 170).into(), color: None }),
         (VW + 800.0, VH), (-400.0, 0.0),
         vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     dim.layer = 29;
@@ -954,7 +954,7 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
     meta_back.ignore_zoom = true;
     meta_back.layer = 12_099;
     let mut meta_badge = GameObject::new_rect(ctx, "menu_meta_badge".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
             image: std::sync::Arc::new(crate::hud::meta_counter_img(0)), color: None }),
         (640.0, 168.0), (VW - 740.0, 32.0), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     meta_badge.ignore_zoom = true;
@@ -1146,7 +1146,7 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                     if c.get_i32("menu_meta_shown") != meta as i32 {
                         c.set_var("menu_meta_shown", meta as i32);
                         if let Some(o) = c.get_game_object_mut("menu_meta_badge") {
-                            o.set_image(Image { shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
+                            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
                                 image: std::sync::Arc::new(crate::hud::meta_counter_img(meta)), color: None });
                         }
                     }
@@ -1540,7 +1540,7 @@ pub fn build_menu_settings_scene(ctx: &mut Context) -> Scene {
     // Slider tracks
     let make_ms_track = |ctx: &mut Context, id: &str, y: f32| {
         GameObject::new_rect(ctx, id.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (MS_SLIDER_TRACK_W, MS_SLIDER_TRACK_H), 0.0), image: solid(150, 135, 255, 150).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (MS_SLIDER_TRACK_W, MS_SLIDER_TRACK_H), 0.0), image: solid(150, 135, 255, 150).into(), color: None }),
             (MS_SLIDER_TRACK_W, MS_SLIDER_TRACK_H), (MS_SLIDER_TRACK_X, y),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -1551,7 +1551,7 @@ pub fn build_menu_settings_scene(ctx: &mut Context) -> Scene {
     // Slider thumbs
     let make_ms_thumb = |ctx: &mut Context, id: &str, y: f32| {
         GameObject::new_rect(ctx, id.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (MS_SLIDER_THUMB_W, MS_SLIDER_THUMB_H), 0.0), image: solid(238, 228, 255, 255).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (MS_SLIDER_THUMB_W, MS_SLIDER_THUMB_H), 0.0), image: solid(238, 228, 255, 255).into(), color: None }),
             (MS_SLIDER_THUMB_W, MS_SLIDER_THUMB_H), (MS_SLIDER_TRACK_X, y - (MS_SLIDER_THUMB_H - MS_SLIDER_TRACK_H) / 2.0),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -1808,7 +1808,7 @@ fn gameover_on_enter_common(canvas: &mut Canvas, pfx: &str) {
     let s = canvas.virtual_scale();
     let dist_fill = (canvas.get_f32("last_distance") / 40000.0).clamp(0.0, 1.0);
     if let Some(obj) = canvas.get_game_object_mut(&format!("{pfx}_dist_bar")) {
-        obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (600.0, 44.0), 0.0), image: bar_img(600, 44, dist_fill, 80, 220, 160).into(), color: None });
+        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (600.0, 44.0), 0.0), image: bar_img(600, 44, dist_fill, 80, 220, 160).into(), color: None });
     }
     for (id_sfx, label) in [("_retry_text", "RETRY"), ("_menu_text", "MENU")] {
         if let Some(obj) = canvas.get_game_object_mut(&format!("{pfx}{id_sfx}")) {
@@ -1843,12 +1843,12 @@ fn build_gameover_scene_generic(
             ]));
         }}
         GameObject::new_rect(ctx, format!("{pfx}_title").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, 230.0), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, 230.0), 0.0), image: img.into(), color: None }),
             (w as f32, 230.0), (VW / 2.0 - w as f32 / 2.0, VH * 0.20),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
     let dist_bar = GameObject::new_rect(ctx, format!("{pfx}_dist_bar").into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (600.0, 44.0), 0.0), image: bar_img(600, 44, 0.0, 80, 220, 160).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (600.0, 44.0), 0.0), image: bar_img(600, 44, 0.0, 80, 220, 160).into(), color: None }),
         (600.0, 44.0), (VW / 2.0 - 300.0, VH * 0.37),
         vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     let make_btn = |ctx: &mut Context, id: &str, (r, g, b): (u8, u8, u8), y: f32| {
@@ -1859,7 +1859,7 @@ fn build_gameover_scene_generic(
             img.put_pixel(px, py, image::Rgba([r, g, b, if border { 255 } else { 200 }]));
         }}
         GameObject::new_rect(ctx, id.to_string().into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (VW / 2.0 - w as f32 / 2.0, y),
             vec!["ui".into(), "button".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -1873,7 +1873,7 @@ fn build_gameover_scene_generic(
             img.put_pixel(px, py, image::Rgba(if border { t.box_border } else { t.box_fill }));
         }}
         GameObject::new_rect(ctx, format!("{pfx}_stats_box").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (VW / 2.0 - w as f32 / 2.0, VH * 0.44 - 10.0),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -2090,7 +2090,7 @@ fn ach_layout(c: &mut Canvas) {
         o.position = (bar_x - 4.0, thumb_y);
         if (o.size.1 - thumb_h).abs() > 0.5 {
             o.size = (22.0, thumb_h);
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, (22.0, thumb_h), 0.0),
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (22.0, thumb_h), 0.0),
                 image: solid(210, 190, 255, 220).into(), color: None });
         }
     }
@@ -2171,11 +2171,11 @@ pub fn build_achievements_scene(ctx: &mut Context) -> Scene {
     }
     let track_h = ACH_BOTTOM - ACH_TOP;
     let mut track = GameObject::new_rect(ctx, "ach_scroll_track".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (14.0, track_h), 0.0), image: solid(150, 128, 225, 70).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (14.0, track_h), 0.0), image: solid(150, 128, 225, 70).into(), color: None }),
         (14.0, track_h), (0.0, ACH_TOP), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     track.visible = false;
     let mut thumb = GameObject::new_rect(ctx, "ach_scroll_thumb".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (22.0, 120.0), 0.0), image: solid(210, 190, 255, 220).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (22.0, 120.0), 0.0), image: solid(210, 190, 255, 220).into(), color: None }),
         (22.0, 120.0), (0.0, ACH_TOP), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     thumb.visible = false;
     let back_text  = crate::menu_look::page_back_text(ctx, "ach_back_text");
@@ -2344,7 +2344,7 @@ pub fn build_stats_scene(ctx: &mut Context) -> Scene {
         for px in rule.pixels_mut() { *px = image::Rgba([accent[0], accent[1], accent[2], 190]); }
         let rule_w = STATS_CARD.0 - STATS_PAD * 2.0;
         let rule = GameObject::new_rect(ctx, format!("stats_rule_{i}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (rule_w, 5.0), 0.0), image: std::sync::Arc::new(rule), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (rule_w, 5.0), 0.0), image: std::sync::Arc::new(rule), color: None }),
             (rule_w, 5.0), (x + STATS_PAD, y + 150.0), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         scene = scene.with_object(&format!("stats_card_{i}"), card).with_object(&format!("stats_rule_{i}"), rule);
         for (part, dy) in [("head", 48.0), ("lbl", 182.0), ("val", 182.0)] {
@@ -2435,7 +2435,7 @@ pub fn build_leaderboard_scene(ctx: &mut Context) -> Scene {
         for px in rule.pixels_mut() { *px = image::Rgba([accent[0], accent[1], accent[2], 190]); }
         let rule_w = LB_CARD.0 - LB_PAD * 2.0;
         let rule = GameObject::new_rect(ctx, format!("lb_rule_{i}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (rule_w, 5.0), 0.0), image: std::sync::Arc::new(rule), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (rule_w, 5.0), 0.0), image: std::sync::Arc::new(rule), color: None }),
             (rule_w, 5.0), (x + LB_PAD, LB_Y + 150.0), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         scene = scene.with_object(&format!("lb_card_{i}"), card).with_object(&format!("lb_rule_{i}"), rule);
         for (part, dx, dy) in [("head", 0.0, 48.0), ("rank", 0.0, 190.0), ("name", 110.0, 190.0), ("dist", 0.0, 190.0)] {
@@ -2907,7 +2907,7 @@ pub fn build_boss_order_scene(ctx: &mut Context) -> Scene {
             img.put_pixel(px, py, image::Rgba([tint[0], tint[1], tint[2], if border { 255 } else { 200 }]));
         }}
         GameObject::new_rect(ctx, id.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (x, y), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
 
@@ -2920,7 +2920,7 @@ pub fn build_boss_order_scene(ctx: &mut Context) -> Scene {
         let id = format!("bo_pick_{i}");
         let (y, h) = boss_order_row(i);
         let mut hit = GameObject::new_rect(ctx, id.clone().into(),
-            Some(Image {
+            Some(Image { recolor: None,
                 shape: ShapeType::Rectangle(0.0, (BO_COL_W, h), 0.0),
                 image: solid(255, 255, 255, 22).into(), color: None,
             }),

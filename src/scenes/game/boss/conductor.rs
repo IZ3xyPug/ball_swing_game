@@ -1350,7 +1350,7 @@ fn draw_conductor(c: &mut Canvas, st: &Arc<Mutex<State>>, core: (f32, f32)) {
                         crate::scenes::game::helpers::pl_sprite(
                             &ASSET_PL_CORE_IDLE, CONDUCTOR_CORE_SIZE, PL_CORE_IDLE_FPS)
                     };
-                    o.set_image(Image {
+                    o.set_image(Image { recolor: None,
                         shape: ShapeType::Rectangle(0.0, (CONDUCTOR_CORE_SIZE, CONDUCTOR_CORE_SIZE), 0.0),
                         image: img.into(),
                         color: None,

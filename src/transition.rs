@@ -398,7 +398,7 @@ fn ensure_panels(c: &mut Canvas) {
         let mut o = GameObject::build(name)
             .position(-OVER_X, if top { -OVER_Y - panel_h() } else { VH })
             .size(size.0, size.1)
-            .image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: panel_img(top), color: None })
+            .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: panel_img(top), color: None })
             // Over everything but the engine's flash.
             .layer(i32::MAX - 1)
             .ignore_zoom()

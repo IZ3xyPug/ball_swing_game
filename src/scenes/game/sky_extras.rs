@@ -159,7 +159,7 @@ pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     ids.extend((0..METEORS).map(meteor_id));
     ids.into_iter().map(|id| {
         let mut o = GameObject::new_rect(ctx, id.clone(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
             (8.0, 8.0), (-9000.0, -9000.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         o.ignore_zoom = true;
         o.unlit = true;
@@ -178,7 +178,7 @@ fn place(c: &mut Canvas, id: &str, img: &Img, centre: (f32, f32), size: (f32, f3
         // The shape is the image's own size; the object's size scales it
         // (a shape at the screen size sampled past the image's edge).
         let own = (img.width() as f32, img.height() as f32);
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, own, 0.0), image: img.clone(), color: Some(tint) });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, own, 0.0), image: img.clone(), color: Some(tint) });
         o.visible = true;
     }
 }

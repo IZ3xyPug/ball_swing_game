@@ -136,7 +136,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             let live = size.1 >= SERPENT_LASH_THICKNESS * 0.8;
             if let Some(o) = c.get_game_object_mut("serpent_spine") {
                 o.clear_glow();
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: ribbon_img(),
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: ribbon_img(),
                     color: Some(Color(255, 255, 255, if live { 255 } else { 150 })) });
             }
             let mid = (pos.0 + size.0 * 0.5, pos.1 + size.1 * 0.5);

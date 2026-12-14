@@ -405,7 +405,7 @@ pub fn decor_objects(ctx: &mut Context, back: bool) -> Vec<(String, GameObject)>
             let id = if back { decor_back_id(i) } else { decor_id(i) };
             let mut o = GameObject::new_rect(
                 ctx, id.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (64.0, 64.0), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (64.0, 64.0), 0.0),
                              image: Arc::new(image::RgbaImage::new(1, 1)), color: None }),
                 (64.0, 64.0), (-9000.0, -9000.0), vec!["decor".into()], (0.0, 0.0), (1.0, 1.0), 0.0,
             );
@@ -652,7 +652,7 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let v = (255.0 * depth_look(d.depth).2 * height_brightness(d.y, sky_s)).clamp(0.0, 255.0) as u8;
                 (v, v, v, 255)
             } else { k.tint };
-            o.set_image(Image {
+            o.set_image(Image { recolor: None,
                 shape: ShapeType::Rectangle(0.0, (size, size), 0.0),
                 image: img,
                 color: Some(Color(r, g, b, a)),

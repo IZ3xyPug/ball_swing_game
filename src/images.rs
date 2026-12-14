@@ -1474,7 +1474,7 @@ pub fn shield_dome_img() -> Arc<image::RgbaImage> {
 /// frame as the telegraph ramps, and rebuilding a VW×VH buffer per frame would
 /// be absurd — the image is 1×1 and stretched by the rectangle shape.
 pub fn flare_overlay_img(r: u8, g: u8, b: u8, a: u8) -> Image {
-    Image {
+    Image { recolor: None,
         shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0),
         image: Arc::new(image::RgbaImage::from_pixel(1, 1, image::Rgba([r, g, b, a]))),
         color: None,

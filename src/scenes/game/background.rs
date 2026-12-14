@@ -99,7 +99,7 @@ pub fn tick_background(
         // Space: bg gets a solid near-black image.
         let dark_img = image::RgbaImage::from_pixel(1, 1, image::Rgba([1, 1, 6, 255]));
         if let Some(obj) = c.get_game_object_mut("bg") {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: dark_img.into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: dark_img.into(), color: None });
         }
     } else {
         // Normal zone: aurora gradient background.
@@ -114,7 +114,7 @@ pub fn tick_background(
         };
         if let Some(obj) = c.get_game_object_mut("bg") {
             obj.visible = true;
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: image_data, color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: image_data, color: None });
         }
     }
 

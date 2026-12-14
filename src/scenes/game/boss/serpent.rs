@@ -722,7 +722,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             // (The glow is square art with clear corners: no round clip.)
             let shape = if piece.open { ShapeType::Rectangle(0.0, (draw, draw), piece.rot) }
                 else { ShapeType::Ellipse(0.0, (draw, draw), piece.rot) };
-            obj.set_image(Image { shape, image: img, color: None });
+            obj.set_image(Image { recolor: None, shape, image: img, color: None });
             obj.size = (draw, draw);
             obj.rotation = piece.rot;
             obj.position = (piece.pos.0 - half, piece.pos.1 - half);

@@ -108,7 +108,7 @@ fn quad(id: &'static str, size: (f32, f32), pos: (f32, f32), image: Option<Arc<i
     let mut b = GameObject::build(id).position(pos.0, pos.1).size(size.0, size.1);
     if let Some(img) = image {
         arts().lock().unwrap().insert(id, img.clone());
-        b = b.image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: Some(Color(255, 255, 255, 0)) });
+        b = b.image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: Some(Color(255, 255, 255, 0)) });
     }
     let mut o = b.layer(LAYER).ignore_zoom().finish();
     // A screen overlay: lights must not brighten it.
@@ -194,7 +194,7 @@ fn set_alpha(c: &mut Canvas, id: &str, a: f32, tint: (u8, u8, u8)) {
     let Some(o) = c.get_game_object_mut(id) else { return; };
     o.visible = a > 0.002;
     let size = o.size;
-    o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img,
+    o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img,
         color: Some(Color(tint.0, tint.1, tint.2, (a * 255.0) as u8)) });
 }
 

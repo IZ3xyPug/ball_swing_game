@@ -30,7 +30,7 @@ const V_SEED: &str = "boss_orb_seed";
 pub(crate) fn orb_object(ctx: &mut Context) -> GameObject {
     let d = BOSS_ORB_D;
     let mut o = GameObject::new_rect(ctx, ORB_ID.into(),
-        Some(Image {
+        Some(Image { recolor: None,
             shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
             image: crate::images::circle_cached((d * 0.5) as u32, C_BUFF_HOOK.0, C_BUFF_HOOK.1, C_BUFF_HOOK.2),
             color: None,

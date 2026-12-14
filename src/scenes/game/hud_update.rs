@@ -121,7 +121,7 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.position = (26.0, 24.0);
         obj.visible = coin_alpha > 0;
         if let Some(img) = coin_img {
-            obj.set_image(Image {
+            obj.set_image(Image { recolor: None,
                 shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
                 image: img,
                 // The fade. Free — no pixels touched, no upload.
@@ -139,7 +139,7 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.visible = true;
         obj.position = (VW - 450.0, 40.0);
         if dirty_score {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (420.0, 98.0), 0.0), image: score_counter_img(score).into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 98.0), 0.0), image: score_counter_img(score).into(), color: None });
         }
     }
 
@@ -156,7 +156,7 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.visible = true;
         obj.position = (30.0, 344.0);
         if dirty_py {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: y_counter_img(display_py).into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: y_counter_img(display_py).into(), color: None });
         }
     }
 
@@ -165,7 +165,7 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.visible = true;
         obj.position = (30.0, 442.0);
         if dirty_px {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: x_counter_img(px).into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: x_counter_img(px).into(), color: None });
         }
     }
 

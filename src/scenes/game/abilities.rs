@@ -188,7 +188,7 @@ fn hud_quad(name: &str, size: (f32, f32), img: Arc<image::RgbaImage>, layer: i32
     let mut o = GameObject::build(name)
         .position(AB_BTN.0, AB_BTN.1)
         .size(size.0, size.1)
-        .image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None })
+        .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None })
         .layer(layer)
         .ignore_zoom()
         .finish();
@@ -427,7 +427,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             c.set_var("ab_last_fill", key);
             let d = AB_BTN.2;
             if let Some(o) = c.get_game_object_mut(FILL) {
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: fill_img(step as usize, ready), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: fill_img(step as usize, ready), color: None });
             }
         }
     }
@@ -445,7 +445,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if let Some(o) = c.get_game_object_mut(ICON) {
         o.size = (sz, sz);
         o.position = (AB_BTN.0 - (sz - d) * 0.5, AB_BTN.1 - (sz - d) * 0.5);
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (sz, sz), 0.0), image: clear_px(), color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (sz, sz), 0.0), image: clear_px(), color: None });
     }
     let _ = alpha;
     if let Some(a) = crate::profile::ABILITIES.get(kind.max(0) as usize) {
@@ -479,7 +479,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 o.size = (len, 12.0);
                 o.position = (cx + ang.cos() * len * 0.5 - len * 0.5, cy + ang.sin() * len * 0.5 - 6.0);
                 o.rotation = ang.to_degrees();
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, (len, 12.0), 0.0), image: solid_px([230, 210, 255, 220]), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (len, 12.0), 0.0), image: solid_px([230, 210, 255, 220]), color: None });
             }
         }
     }

@@ -600,14 +600,14 @@ pub(crate) fn activate_arena_tether_node(c: &mut Canvas, s: &mut State, id: Stri
         }
         if is_buff {
             obj.tags.push(BUFF_HOOK_TAG.into());
-            obj.set_image(Image {
+            obj.set_image(Image { recolor: None,
                 shape: ShapeType::Ellipse(0.0, (HOOK_R * 2.0, HOOK_R * 2.0), 0.0),
                 image: circle_cached(HOOK_R as u32, C_BUFF_HOOK.0, C_BUFF_HOOK.1, C_BUFF_HOOK.2),
                 color: None,
             });
             obj.set_glow(GlowConfig { color: Color(110, 230, 255, 255), width: 16.0 });
         } else {
-            obj.set_image(Image {
+            obj.set_image(Image { recolor: None,
                 shape: ShapeType::Ellipse(0.0, (HOOK_R * 2.0, HOOK_R * 2.0), 0.0),
                 image: circle_cached(HOOK_R as u32, C_HOOK.0, C_HOOK.1, C_HOOK.2),
                 color: None,
@@ -1199,7 +1199,7 @@ pub(crate) fn tick_boss_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
     let img = boss_bar_image(fill, trail, flash as f32 / 10.0, boss_accent(kind));
     if let Some(obj) = c.get_game_object_mut("boss_hp_bar") {
-        obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (BOSS_HP_BAR_W, BOSS_HP_BAR_H), 0.0), image: img.into(), color: None });
+        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (BOSS_HP_BAR_W, BOSS_HP_BAR_H), 0.0), image: img.into(), color: None });
         obj.visible = fill > 0.0 || trail > 0.0;
     }
 }

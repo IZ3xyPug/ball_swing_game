@@ -175,7 +175,7 @@ pub fn quad(name: &str, layer: i32) -> GameObject {
     let mut o = GameObject::build(name)
         .position(-9000.0, -9000.0)
         .size(8.0, 8.0)
-        .image(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img(DOT), color: None })
+        .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img(DOT), color: None })
         .layer(layer)
         .finish();
     o.visible = false;
@@ -198,7 +198,7 @@ pub fn put(c: &mut Canvas, name: &str, image: &Img, at: (f32, f32), size: (f32, 
         o.size = size;
         o.position = (at.0 - size.0 * 0.5, at.1 - size.1 * 0.5);
         o.rotation = rot;
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: image.clone(),
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: image.clone(),
             color: Some(Color(tint[0], tint[1], tint[2], tint[3])) });
     }
 }

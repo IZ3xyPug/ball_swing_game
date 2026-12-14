@@ -223,7 +223,7 @@ fn ext_base(dark: bool) -> Arc<image::RgbaImage> {
 pub fn nebula_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     [EXT_ID, NEBULA_IDS[0], NEBULA_IDS[1], LIVE_IDS[0], LIVE_IDS[1], STAR_OVERLAY_ID, EXT_STARS_ID].iter().map(|id| {
         let mut obj = GameObject::new_rect(ctx, id.to_string(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
             (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.ignore_zoom = true;
         obj.visible = false;
@@ -234,7 +234,7 @@ pub fn nebula_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
 fn set_look(c: &mut Canvas, id: &str, img: Arc<image::RgbaImage>) {
     let (w, h) = (img.width() as f32, img.height() as f32);
     if let Some(obj) = c.get_game_object_mut(id) {
-        obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
+        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
     }
 }
 
@@ -363,7 +363,7 @@ pub fn tick_nebula(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut NebulaTick) {
                 let a = (q as f32 / 60.0 * 255.0).min(255.0) as u8;
                 for id in ids {
                     if let Some(obj) = c.get_game_object_mut(id) {
-                        obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: tex.clone(),
+                        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: tex.clone(),
                             color: Some(Color(255, 255, 255, a)) });
                     }
                 }

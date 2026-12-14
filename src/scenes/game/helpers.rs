@@ -208,7 +208,7 @@ pub fn sfx_vol(c: &Canvas, base: f32) -> f32 {
 /// Hook image using circle_cached — keeps hooks in the same
 /// render batch as other Rectangle objects to avoid z-order artifacts.
 pub fn hook_img(r: u8, g: u8, b: u8) -> Image {
-    Image { shape: ShapeType::Ellipse(0.0, (HOOK_R * 2.0, HOOK_R * 2.0), 0.0), image: circle_cached(HOOK_R as u32, r, g, b), color: None }
+    Image { recolor: None, shape: ShapeType::Ellipse(0.0, (HOOK_R * 2.0, HOOK_R * 2.0), 0.0), image: circle_cached(HOOK_R as u32, r, g, b), color: None }
 }
 
 /// Cached decoded + resized GIF frames (decoded once, cloned cheaply on each spawn).
@@ -486,7 +486,7 @@ macro_rules! warn_img_accessor {
         pub fn $fn_name() -> Image {
             $lock_name.get_or_init(|| {
                 let rgba = load_warn_rgba($bytes);
-                Image { shape: ShapeType::Rectangle(0.0, (COMET_WARN_W, COMET_WARN_H), 0.0), image: rgba, color: None }
+                Image { recolor: None, shape: ShapeType::Rectangle(0.0, (COMET_WARN_W, COMET_WARN_H), 0.0), image: rgba, color: None }
             }).clone()
         }
     };

@@ -225,7 +225,7 @@ fn quad(name: &str, img: Img, layer: i32) -> GameObject {
     let mut o = GameObject::build(name)
         .position(-9000.0, -9000.0)
         .size(8.0, 8.0)
-        .image(Image { shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img, color: None })
+        .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: img, color: None })
         .layer(layer)
         .finish();
     o.visible = false;
@@ -258,7 +258,7 @@ fn ensure(c: &mut Canvas) {
     let mut v = GameObject::build("cf_vignette")
         .position(-VW * 0.5, -VH * 0.5)
         .size(VW * 2.0, VH * 2.0)
-        .image(Image { shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0), image: vignette_img(), color: None })
+        .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0), image: vignette_img(), color: None })
         .layer(L_VIGNETTE)
         .ignore_zoom()
         .finish();
@@ -274,7 +274,7 @@ fn put(c: &mut Canvas, name: &str, img: &Img, at: (f32, f32), size: (f32, f32), 
         o.size = size;
         o.position = (at.0 - size.0 * 0.5, at.1 - size.1 * 0.5);
         o.rotation = rot;
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img.clone(),
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img.clone(),
             color: Some(Color(tint[0], tint[1], tint[2], tint[3])) });
     }
 }
@@ -430,7 +430,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             // A clear RECTANGLE, as the Weaver's lens is: on an ellipse the
             // lens's rings were cut off along a jagged oval edge.
             if let Some(o) = c.get_game_object_mut("colossus_well") {
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, (LENS_D, LENS_D), 0.0), image: clear_img(), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (LENS_D, LENS_D), 0.0), image: clear_img(), color: None });
                 // Under the head's thrust plume (20): over it, the lens's rings
                 // won the depth test and the flame came and went with them.
                 o.layer = WELL_LENS_LAYER;
@@ -551,7 +551,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let d = or * 2.0;
         if let Some(o) = c.get_game_object_mut("colossus_charge") {
             o.clear_glow();
-            o.set_image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: orb_img(), color: None });
+            o.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: orb_img(), color: None });
         }
         let fx = d * 1.9;
         if let Some(o) = c.get_game_object_mut("cf_orb_fx") {
@@ -574,7 +574,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                     if pre == "colossus_beam_core" { o.clear_glow(); }
                     let size = o.size;
                     // A touch wider than the hit band: the soft edge is outside it.
-                    o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img.clone(), color: None });
+                    o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img.clone(), color: None });
                 }
             }
         }
@@ -589,7 +589,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             if let Some(o) = c.get_game_object_mut(&n) {
                 o.clear_glow();
                 let size = o.size;
-                o.set_image(Image { shape: ShapeType::Ellipse(0.0, size, 0.0), image: fireball_img(), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, size, 0.0), image: fireball_img(), color: None });
             }
             let size = c.get_game_object(&n).map(|o| o.size).unwrap_or((8.0, 8.0));
             c.attach_effect(&n, Effect::AnimatedImage { image: fireball_img(), flags: VfxFlags::EXPLOSIVE_SPARKS, alpha: 1.0 },
@@ -604,7 +604,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let a = (ee * (0.65 + 0.35 * beat)).min(1.0);
         if let Some(o) = c.get_game_object_mut("cf_vignette") {
             o.visible = true;
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0), image: vignette_img(),
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0), image: vignette_img(),
                 color: Some(Color(255, 255, 255, (a * 255.0) as u8)) });
         }
     } else {

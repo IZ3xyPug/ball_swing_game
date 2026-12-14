@@ -111,7 +111,7 @@ impl AuroraTick {
 /// Placed right after the nebula: over the far sky, under everything else.
 pub fn aurora_object(ctx: &mut Context) -> (String, GameObject) {
     let mut obj = GameObject::new_rect(ctx, ID.to_string(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     obj.ignore_zoom = true;
     obj.visible = false;

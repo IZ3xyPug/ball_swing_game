@@ -1514,7 +1514,7 @@ fn ids() -> Vec<String> {
 pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     ids().into_iter().map(|id| {
         let mut o = GameObject::new_rect(ctx, id.clone().into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (64.0, 64.0), 0.0), image: Arc::new(Img::new(1, 1)), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (64.0, 64.0), 0.0), image: Arc::new(Img::new(1, 1)), color: None }),
             (64.0, 64.0), (-90_000.0, -90_000.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         o.visible = false;
         o.layer = LAYER;
@@ -1535,7 +1535,7 @@ fn place(c: &mut Canvas, id: &str, img: Arc<Img>, x: f32, y: f32, w: f32, h: f32
         o.size = (w, h);
         o.position = (x, y);
         o.visible = true;
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
     }
 }
 
@@ -1652,7 +1652,7 @@ fn tick_screens(c: &mut Canvas) {
             o.position = (cx + (x - cx) * (1.0 - DEPTH_X), cy + (y - cy) * (1.0 - DEPTH_Y));
             o.size = (w * (1.0 - DEPTH_X), h * (1.0 - DEPTH_Y));
             if swap || !o.visible {
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: img.clone(), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: img.clone(), color: None });
             }
             o.visible = true;
             o.update_image_shape();

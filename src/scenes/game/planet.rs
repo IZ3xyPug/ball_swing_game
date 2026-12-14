@@ -140,7 +140,7 @@ pub fn prewarm(bg_sel: usize) { let _ = night_for(bg_sel); }
 /// The overlay's object, for the scene builder (hidden).
 pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     let mut o = GameObject::new_rect(ctx, ID.to_string(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     o.ignore_zoom = true;
     o.visible = false;
@@ -196,7 +196,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut PlanetTick) {
         let a = (q as f32 / 50.0 * 255.0) as u8;
         if let (Some(img), Some(o)) = (t.img.clone(), c.get_game_object_mut(ID)) {
             let (iw, ih) = (img.width() as f32, img.height() as f32);
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, (iw, ih), 0.0), image: img, color: Some(Color(255, 255, 255, a)) });
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (iw, ih), 0.0), image: img, color: Some(Color(255, 255, 255, a)) });
         }
     }
     // Over the picture's rows TOP_ROW..VH (mirrored when flipped), exactly

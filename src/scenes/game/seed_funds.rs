@@ -66,7 +66,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             o.position = (POP_AT.0, POP_AT.1 - POP_RISE * k - (h * s - h) * 0.5);
             o.visible = a > 0.01;
             if let Some(img) = art {
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: img,
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: img,
                     color: Some(Color(255, 215, 90, (a * 255.0) as u8)) });
             }
         }
@@ -84,7 +84,7 @@ fn show_pop(c: &mut Canvas, total: i32) {
     let size = (img.width() as f32, img.height() as f32);
     if c.get_game_object(POP).is_none() {
         let mut o = GameObject::build(POP).position(POP_AT.0, POP_AT.1).size(size.0, size.1)
-            .image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None })
+            .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None })
             .layer(101).ignore_zoom().finish();
         o.unlit = true;
         o.gravity = 0.0;

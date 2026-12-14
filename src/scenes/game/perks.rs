@@ -202,7 +202,7 @@ pub fn offer_boss_reward(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     c.set_var(REWARD_PENDING_VAR, true);
     c.set_var("reward_t", 0i32);
     if let Some(o) = c.get_game_object_mut("reward_veil") {
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0),
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0),
             image: crate::images::solid(8, 4, 20, 150).into(), color: Some(Color(255, 255, 255, 0)) });
         o.visible = true;
     }
@@ -237,7 +237,7 @@ pub fn tick_reward(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let k = (t as f32 / 24.0).min(1.0);
     let ease = 1.0 - (1.0 - k).powi(3);
     if let Some(o) = c.get_game_object_mut("reward_veil") {
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0),
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0),
             image: crate::images::solid(8, 4, 20, 150).into(), color: Some(Color(255, 255, 255, (ease * 255.0) as u8)) });
     }
     for (i, p) in offer.iter().enumerate() {

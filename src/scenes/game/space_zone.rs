@@ -461,7 +461,7 @@ fn enter_space(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     sv(c, "dist_bar", false);
     if let Some(obj) = c.get_game_object_mut("oxygen_bar") {
         obj.visible = true;
-        obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
+        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
     }
 
     // Signal background module to switch to deep-space look
@@ -810,7 +810,7 @@ fn tick_space_oxygen(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         st.lock().unwrap().hud_last_oxygen = q_oxy;
         let fill = oxygen as f32 / SPACE_OXYGEN_TICKS as f32;
         if let Some(obj) = c.get_game_object_mut("oxygen_bar") {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(fill, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(fill, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
         }
 
         // Low oxygen flash warning
@@ -1297,7 +1297,7 @@ fn spawn_space_planets(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.planet_radius  = Some(visual_r);
             obj.collision_mode = CollisionMode::Solid(CollisionShape::Circle { radius: visual_r }); // match current visual size
             obj.visible        = true;
-            obj.set_image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None });
             obj.set_glow(GlowConfig { color: Color(pr, pg, pb, 55), width: 18.0 });
         }
 
@@ -1923,7 +1923,7 @@ fn tick_space_left_boundary_teleport(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.size = (d, d);
             obj.planet_radius = None;
             obj.visible = true;
-            obj.set_image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: gwell_ring_cached(visual_r, C_GWELL_TELEPORT.0, C_GWELL_TELEPORT.1, C_GWELL_TELEPORT.2, GWELL_RING_COUNT, 220.0), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: gwell_ring_cached(visual_r, C_GWELL_TELEPORT.0, C_GWELL_TELEPORT.1, C_GWELL_TELEPORT.2, GWELL_RING_COUNT, 220.0), color: None });
         }
     }
 
@@ -2037,7 +2037,7 @@ fn tick_space_right_boundary_teleport(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.size = (d, d);
             obj.planet_radius = None;
             obj.visible = true;
-            obj.set_image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: gwell_ring_cached(visual_r, C_GWELL_TELEPORT.0, C_GWELL_TELEPORT.1, C_GWELL_TELEPORT.2, GWELL_RING_COUNT, 220.0), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: gwell_ring_cached(visual_r, C_GWELL_TELEPORT.0, C_GWELL_TELEPORT.1, C_GWELL_TELEPORT.2, GWELL_RING_COUNT, 220.0), color: None });
         }
     }
 

@@ -388,7 +388,7 @@ fn build_glow_text(text: &str, px: f32, glow_rgb: [u8; 3], foot: [u8; 3]) -> Opt
 
 fn quad(ctx: &mut Context, id: &str, img: Arc<image::RgbaImage>, size: (f32, f32), pos: (f32, f32), tags: Vec<String>) -> (String, GameObject) {
     let o = GameObject::new_rect(ctx, id.into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None }),
         size, pos, tags, (0.0, 0.0), (1.0, 1.0), 0.0);
     (id.to_string(), o)
 }
@@ -410,7 +410,7 @@ pub fn menu_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     let galaxy = crate::scenes::game::helpers::pl_image_cached(include_bytes!("../assets/pixellab/decor/galaxy_spiral.png"), 256.0);
     if let Some(g) = galaxy {
         let o = GameObject::new_rect(ctx, "menu_galaxy".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (GALAXY_SIZE, GALAXY_SIZE), 0.0), image: g, color: Some(Color(170, 150, 220, 200)) }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (GALAXY_SIZE, GALAXY_SIZE), 0.0), image: g, color: Some(Color(170, 150, 220, 200)) }),
             (GALAXY_SIZE, GALAXY_SIZE), GALAXY_POS, vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         v.push(("menu_galaxy".into(), o));
     }
@@ -427,7 +427,7 @@ pub fn menu_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
         // Far off: dimmed and cooled into the night (a multiply; still solid).
         // Drawn after the drifting stars so none of them cross in front of it.
         let o = GameObject::new_rect(ctx, "menu_planet".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (PLANET_SIZE, PLANET_SIZE), 0.0), image: p, color: Some(Color(105, 96, 150, 255)) }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (PLANET_SIZE, PLANET_SIZE), 0.0), image: p, color: Some(Color(105, 96, 150, 255)) }),
             (PLANET_SIZE, PLANET_SIZE), (PLANET_POS.0, y0 + PLANET_POS.1), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         v.push(("menu_planet".into(), o));
     }
@@ -555,12 +555,12 @@ pub fn apply_menu_cat(c: &mut Canvas) {
             None => {
                 o.animated_sprite = None;
                 let (r, g, b) = PLAYER_CHAR_COLORS[char_idx];
-                o.set_image(Image { shape: ShapeType::Ellipse(0.0, (CAT_SIZE, CAT_SIZE), 0.0), image: crate::images::circle_cached((CAT_SIZE * 0.5) as u32, r, g, b), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (CAT_SIZE, CAT_SIZE), 0.0), image: crate::images::circle_cached((CAT_SIZE * 0.5) as u32, r, g, b), color: None });
             }
         }
     }
     if let Some(o) = c.get_game_object_mut("menu_rope") {
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, (12.0, ROPE_LEN), 0.0), image: solid([rope.0, rope.1, rope.2, 235]), color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (12.0, ROPE_LEN), 0.0), image: solid([rope.0, rope.1, rope.2, 235]), color: None });
     }
 }
 
@@ -1076,7 +1076,7 @@ pub fn glass(w: f32, h: f32, accent: [u8; 3], strong: bool) -> Image {
             image::Rgba([c[0] as u8, c[1] as u8, c[2] as u8, fill[3] as u8])
         }))
     }).clone();
-    Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None }
+    Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None }
 }
 
 /// A glass panel object.
@@ -1295,7 +1295,7 @@ pub fn tick_launch(c: &mut Canvas) -> bool {
             if let Some(o) = c.get_game_object_mut("menu_bg") {
                 o.position = (cx - 100.0, y0);
                 o.size = (vw + 200.0, y1 - y0);
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, (vw + 200.0, y1 - y0), 0.0), image: sky_band(y0, y1, 64), color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (vw + 200.0, y1 - y0), 0.0), image: sky_band(y0, y1, 64), color: None });
             }
         }
         if t >= LAUNCH_TICKS {

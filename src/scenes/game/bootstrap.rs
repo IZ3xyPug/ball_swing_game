@@ -210,7 +210,7 @@ fn decode_tech_bounce_frames_stretched() -> Vec<Image> {
         );
         let mut framed = image::RgbaImage::from_pixel(out_w, out_h, image::Rgba([0, 0, 0, 0]));
         image::imageops::overlay(&mut framed, &scaled, offset_x, offset_y);
-        out.push(Image { shape: ShapeType::Rectangle(0.0, (PAD_W, PAD_H), 0.0), image: framed.into(), color: None });
+        out.push(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (PAD_W, PAD_H), 0.0), image: framed.into(), color: None });
     }
 
     if out.is_empty() {
@@ -267,7 +267,7 @@ fn hud_obj(ctx: &mut Context, id: &str, w: f32, h: f32, x: f32, y: f32, img: Opt
 
 /// Rectangle-shaped `Image` from an `RgbaImage`.
 fn rect_img(w: f32, h: f32, data: image::RgbaImage) -> Image {
-    Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: data.into(), color: None }
+    Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: data.into(), color: None }
 }
 
 /// Build a simple object pool: call `make` for each id, set invisible, add to scene.
@@ -301,18 +301,18 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         .unwrap_or_else(|_| gradient_rect(bg_texture_w, bg_texture_h, C_SKY_TOP, C_SKY_BOT));
 
     let mut bg = GameObject::new_rect(ctx, "bg".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     bg.ignore_zoom = true;
 
     let mut bg_space = GameObject::new_rect(ctx, "bg_space".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     bg_space.ignore_zoom = true;
     bg_space.visible = false;
 
     let mut bg_stars_b = GameObject::new_rect(ctx, "bg_stars_b".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     bg_stars_b.ignore_zoom = true;
     bg_stars_b.visible = false;
@@ -321,7 +321,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     // when flipped), so they reach the top of the screen when the sky zooms out.
     let star_row2: Vec<(String, GameObject)> = ["bg_stars_up_a", "bg_stars_up_b"].iter().map(|id| {
         let mut o = GameObject::new_rect(ctx, id.to_string(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
             (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         o.ignore_zoom = true;
         o.visible = false;
@@ -332,7 +332,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     const ASTEROID_W: f32 = 480.0;
     const ASTEROID_H: f32 = 480.0;
     let mut asteroid = GameObject::new_rect(ctx, "asteroid".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (ASTEROID_W, ASTEROID_H), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (ASTEROID_W, ASTEROID_H), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
         (ASTEROID_W, ASTEROID_H), (VW - ASTEROID_W - 80.0, 80.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     if let Ok(anim) = AnimatedSprite::new(
         include_bytes!("../../../assets/energy_hook_1.gif"),
@@ -348,7 +348,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     // ── Player — engine-native gravity ───────────────────────────────────
     let mut player = GameObject::new_rect(ctx, "player".into(),
-        Some(Image { shape: ShapeType::Ellipse(0.0, (PLAYER_R*2.0, PLAYER_R*2.0), 0.0), image: circle_cached(PLAYER_R as u32, C_PLAYER.0, C_PLAYER.1, C_PLAYER.2), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (PLAYER_R*2.0, PLAYER_R*2.0), 0.0), image: circle_cached(PLAYER_R as u32, C_PLAYER.0, C_PLAYER.1, C_PLAYER.2), color: None }),
         (PLAYER_R*2.0, PLAYER_R*2.0), (SPAWN_X - PLAYER_R, SPAWN_Y - PLAYER_R),
         vec!["player".into()], (18.0, 0.0), (1.0, 1.0), 0.0);
     // Opt into gravity well forces.
@@ -374,7 +374,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     // Velocity-facing air shield. The gif is mirrored on X once at load time,
     // then rotated each post-physics tick based on player net velocity.
     let mut airshield = GameObject::new_rect(ctx, "airshield".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (AIRSHIELD_W, AIRSHIELD_H), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (AIRSHIELD_W, AIRSHIELD_H), 0.0), image: solid(0, 0, 0, 0).into(), color: None }),
         (AIRSHIELD_W, AIRSHIELD_H), (SPAWN_X - AIRSHIELD_W * 0.5, SPAWN_Y - AIRSHIELD_H * 0.5),
         vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     if let Ok(mut anim) = AnimatedSprite::new(
@@ -391,7 +391,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     let rope_beam_h = ROPE_THICKNESS;
     let mut rope = GameObject::new_rect(ctx, "rope".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (4.0, rope_beam_h), 0.0), image: solid(C_ROPE.0, C_ROPE.1, C_ROPE.2, 255).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (4.0, rope_beam_h), 0.0), image: solid(C_ROPE.0, C_ROPE.1, C_ROPE.2, 255).into(), color: None }),
         (4.0, rope_beam_h), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     rope.visible = false;
     rope.layer = LAYER_ROPE;
@@ -403,7 +403,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     // ── HUD elements ─────────────────────────────────────────────────────
     let mut dist_bar = GameObject::new_rect(ctx, "dist_bar".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (920.0, 48.0), 0.0), image: bar_img(920, 48, 0.0, 80, 220, 160).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (920.0, 48.0), 0.0), image: bar_img(920, 48, 0.0, 80, 220, 160).into(), color: None }),
         (920.0, 48.0), (VW * 0.5 - 460.0, 30.0),
         vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     dist_bar.ignore_zoom = true;
@@ -426,7 +426,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             img.put_pixel(px, py, image::Rgba([255, 200, 60, 230]));
         }}
         GameObject::new_rect(ctx, "combo_flash".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (VW/2.0 - w as f32/2.0, VH*0.08),
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -440,7 +440,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     let mut pause_overlay = {
         let (w, h) = PAUSE_OVERLAY_SIZE;
         GameObject::new_rect(ctx, "pause_overlay".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: pause_overlay_img().into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: pause_overlay_img().into(), color: None }),
             (w, h), PAUSE_OVERLAY_POS,
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -471,7 +471,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             }
         }
         let mut obj = GameObject::new_rect(ctx, "pause_touch_btn".into(),
-            Some(Image {
+            Some(Image { recolor: None,
                 shape: ShapeType::RoundedRectangle(0.0, (bw, bh), 0.0, bh * 0.22),
                 image: img.into(), color: None,
             }),
@@ -500,7 +500,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             img.put_pixel(px, py, image::Rgba([24, 30, 44, if border { 240 } else { 210 }]));
         }}
         GameObject::new_rect(ctx, TOAST_PANEL_NAME.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (VW * 0.5 - w as f32 * 0.5, -(h as f32) - 32.0),
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -553,7 +553,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             }
         }
         GameObject::new_rect(ctx, "coin_magnet_radius".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (d as f32, d as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d as f32, d as f32), 0.0), image: img.into(), color: None }),
             (d as f32, d as f32), (SPAWN_X - COIN_MAGNET_RADIUS, SPAWN_Y - COIN_MAGNET_RADIUS),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0)
     };
@@ -586,7 +586,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     // player, under the HUD. Pushed as a free effect it drew over everything,
     // the hearts and the boss bar included, for as long as it crossed them.
     let mut flare_wall = GameObject::new_rect(ctx, "flare_wall".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (1.0, 1.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (1.0, 1.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),
         (1.0, 1.0), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     flare_wall.visible = false;
     flare_wall.layer = 58;
@@ -630,7 +630,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     const ICON_X2: f32 = ICON_X1 - ICON_W - 10.0;    // score_x2
 
     let flip_icon = hud_obj(ctx, "flip_icon", ICON_W, ICON_H, ICON_X0, ICON_Y,
-        Some(Image { shape: ShapeType::Rectangle(0.0, (ICON_W, ICON_H), 0.0), image: flip_image_cached(), color: None }));
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (ICON_W, ICON_H), 0.0), image: flip_image_cached(), color: None }));
     let zero_g_icon   = hud_obj(ctx, "zero_g_icon",   ICON_W, ICON_H, ICON_X1, ICON_Y, None);
     let score_x2_icon = hud_obj(ctx, "score_x2_icon", ICON_W, ICON_H, ICON_X2, ICON_Y, None);
 
@@ -797,7 +797,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
         let thr_id = format!("pad_{i}_thruster");
         let mut thr = GameObject::new_rect(ctx, thr_id.clone(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (PAD_THRUSTER_W, PAD_THRUSTER_H), 0.0), image: pad_thruster_static_img.image.clone(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (PAD_THRUSTER_W, PAD_THRUSTER_H), 0.0), image: pad_thruster_static_img.image.clone(), color: None }),
             (PAD_THRUSTER_W, PAD_THRUSTER_H), (-3000.0, -3000.0),
             vec!["pad_thruster".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         thr.layer = 4;
@@ -988,7 +988,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     for i in 0..SPACE_ASTEROID_POOL_SIZE {
         let id = format!("space_asteroid_{i}");
         let mut obj = GameObject::new_rect(ctx, id.clone(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (SPACE_ASTEROID_SIZE_MIN, SPACE_ASTEROID_SIZE_MIN), 0.0), image: asteroid_space_img.clone().into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (SPACE_ASTEROID_SIZE_MIN, SPACE_ASTEROID_SIZE_MIN), 0.0), image: asteroid_space_img.clone().into(), color: None }),
             (SPACE_ASTEROID_SIZE_MIN, SPACE_ASTEROID_SIZE_MIN), (-6300.0, -6300.0),
             vec!["hook".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         if let Some(anim) = &asteroid_anim_template {
@@ -1019,7 +1019,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..SPACE_OXYGEN_PICKUP_POOL_SIZE {
             let id = format!("space_oxygen_pickup_{i}");
             let mut obj = GameObject::new_rect(ctx, id.clone(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.clone(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.clone(), color: None }),
                 (d, d), (-6300.0, -6300.0),
                 vec!["space_oxygen_pickup".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.gravity = 0.0;
@@ -1038,7 +1038,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..UPGRADE_POOL_SIZE {
             let id = format!("upgrade_node_{i}");
             let mut obj = GameObject::new_rect(ctx, id.clone(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img.clone().into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img.clone().into(), color: None }),
                 (d, d), (-6000.0, -6000.0),
                 vec!["upgrade_node".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.gravity = 0.0;
@@ -1065,7 +1065,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     // ── Space HUD objects ─────────────────────────────────────────────────
     // Oxygen bar (replaces dist_bar while in space)
     let mut oxygen_bar_obj = GameObject::new_rect(ctx, "oxygen_bar".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None }),
         (OXYGEN_BAR_W, OXYGEN_BAR_H), (VW * 0.5 - OXYGEN_BAR_W * 0.5, 30.0),
         vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     oxygen_bar_obj.visible = false;
@@ -1106,7 +1106,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     let title_img = crate::menu_look::glow_text("PAUSED", 150.0).unwrap_or_else(|| Arc::new(pause_title_img()));
     let pause_title_h = pause_title_w * title_img.height() as f32 / title_img.width() as f32;
     let mut pause_title = GameObject::new_rect(ctx, "pause_title".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (pause_title_w, pause_title_h), 0.0), image: title_img, color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (pause_title_w, pause_title_h), 0.0), image: title_img, color: None }),
         (pause_title_w, pause_title_h), ((VW - pause_title_w) / 2.0, PAUSE_TITLE_Y),
         vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     pause_title.visible = false;
@@ -1117,7 +1117,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     let make_pause_btn = |ctx: &mut Context, name: &str, accent: [u8; 3], label: &str, y: f32| {
         let img = pause_glass_btn(pause_btn_w, pause_btn_h, accent, label);
         let mut obj = GameObject::new_rect(ctx, name.to_string().into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (pause_btn_w, pause_btn_h), 0.0), image: img, color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (pause_btn_w, pause_btn_h), 0.0), image: img, color: None }),
             (pause_btn_w, pause_btn_h), (pause_btn_x, y),
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.visible = false;
@@ -1136,7 +1136,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     // Under the title: an ornament, and the run so far.
     let mut pause_divider = GameObject::new_rect(ctx, "pause_divider".into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, (PAUSE_DIVIDER.0, PAUSE_DIVIDER.1), 0.0), image: pause_divider_img(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (PAUSE_DIVIDER.0, PAUSE_DIVIDER.1), 0.0), image: pause_divider_img(), color: None }),
         PAUSE_DIVIDER, ((VW - PAUSE_DIVIDER.0) / 2.0, PAUSE_DIVIDER_Y),
         vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     pause_divider.visible = false;
@@ -1191,7 +1191,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             }
         }
         let mut obj = GameObject::new_rect(ctx, "upgrade_dialogue_panel".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w as f32, h as f32), 0.0), image: img.into(), color: None }),
             (w as f32, h as f32), (VW * 0.5 - w as f32 * 0.5, VH * 0.5 - h as f32 * 0.5),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.visible = false;
@@ -1262,7 +1262,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     let make_slider_track = |ctx: &mut Context, id: &str, y: f32| {
         let mut obj = GameObject::new_rect(ctx, id.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (SLIDER_TRACK_W, SLIDER_TRACK_H), 0.0), image: solid(150, 135, 255, 150).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (SLIDER_TRACK_W, SLIDER_TRACK_H), 0.0), image: solid(150, 135, 255, 150).into(), color: None }),
             (SLIDER_TRACK_W, SLIDER_TRACK_H), (SLIDER_TRACK_X, y),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.visible = false;
@@ -1273,7 +1273,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     let make_slider_thumb = |ctx: &mut Context, id: &str, y: f32| {
         let mut obj = GameObject::new_rect(ctx, id.into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (SLIDER_THUMB_W, SLIDER_THUMB_H), 0.0), image: solid(210, 220, 255, 255).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (SLIDER_THUMB_W, SLIDER_THUMB_H), 0.0), image: solid(210, 220, 255, 255).into(), color: None }),
             (SLIDER_THUMB_W, SLIDER_THUMB_H), (SLIDER_TRACK_X, y - (SLIDER_THUMB_H - SLIDER_TRACK_H) / 2.0),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.visible = false;
@@ -1325,7 +1325,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             .unwrap_or_else(|| std::sync::Arc::new(
                 solid(C_BOSS_BODY.0, C_BOSS_BODY.1, C_BOSS_BODY.2, 255)));
         let mut boss_obj = GameObject::new_rect(ctx, "boss".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (s, s), 0.0), image: body, color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (s, s), 0.0), image: body, color: None }),
             (s, s), (-6000.0, -6000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         boss_obj.layer = LAYER_SPACE_HOOK;
         boss_obj.gravity = 0.0;
@@ -1367,7 +1367,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                     _     => crate::images::colossus_head(su, *col),
                 }));
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (s, s), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (s, s), 0.0), image: img.into(), color: None }),
                 (s, s), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK;
             obj.gravity = 0.0;
@@ -1381,7 +1381,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..4 {
             let name = format!("colossus_plume_{i}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, 50.0), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, 50.0), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (100.0, 50.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1;
@@ -1401,7 +1401,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let name = format!("serpent_part_{i}");
             let d = SERPENT_SEGMENT_SIZE;
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
                     image: crate::images::serpent_segment_cached(d as u32, 0).into(),
                     color: None,
@@ -1421,7 +1421,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 let name = format!("serpent_rift_{i}");
                 let d = SERPENT_RIFT_R.max(SERPENT_GAMBIT_HOLE_R) * 2.0;
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image {
+                    Some(Image { recolor: None,
                         shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
                         image: crate::images::gravity_well_img(
                             (d * 0.5) as u32, 120, 255, 190).into(),
@@ -1440,7 +1440,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..SERPENT_LINK_POOL {
             let name = format!("serpent_link_{i}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (1024.0, 64.0), 0.0), image: crate::images::serpent_link(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (1024.0, 64.0), 0.0), image: crate::images::serpent_link(), color: None }),
                 (100.0, 60.0), (-9000.0, -9000.0), vec!["boss_fx".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1;
             obj.gravity = 0.0;
@@ -1452,7 +1452,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         {
             let name = "serpent_spine";
             let mut obj = GameObject::new_rect(ctx, name.into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Rectangle(0.0, (100.0, SERPENT_LASH_THICKNESS), 0.0),
                     image: crate::images::solid(255, 200, 90, 190).into(), color: None,
                 }),
@@ -1468,7 +1468,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         // Transparent strip; the STRIKE LANE effect draws it (tick_desperation).
         {
             let mut obj = GameObject::new_rect(ctx, "devourer_lunge_lane".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (100.0, 100.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1;
@@ -1493,7 +1493,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let img = crate::scenes::game::helpers::pl_image_cached(art, d)
                 .unwrap_or_else(|| std::sync::Arc::new(crate::images::solid(120, 60, 200, 255)));
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK;
             obj.gravity = 0.0;
@@ -1511,7 +1511,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..=WEAVER_SPINDLES {
             let name = format!("weaver_thread_{i}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, WEAVER_THREAD_W), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, WEAVER_THREAD_W), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (100.0, WEAVER_THREAD_W), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1;
@@ -1522,7 +1522,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         {
             let d = WEAVER_LOOM_SIZE * WEAVER_LENS_SCALE;
             let mut obj = GameObject::new_rect(ctx, "weaver_lens".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 2;
@@ -1547,7 +1547,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let img = crate::scenes::game::helpers::pl_image_cached(art, d)
                 .unwrap_or_else(|| std::sync::Arc::new(crate::images::solid(255, 150, 40, 255)));
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK;
             obj.gravity = 0.0;
@@ -1561,7 +1561,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..=TITAN_VENTS {
             for (name, layer) in [(format!("titan_arc_{i}"), LAYER_SPACE_HOOK - 1), (format!("titan_zone_{i}"), LAYER_SPACE_HOOK - 1)] {
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
                                  image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                     (100.0, 100.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = layer;
@@ -1573,7 +1573,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         {
             let d = TITAN_CORE_SIZE * TITAN_CORONA_SCALE;
             let mut obj = GameObject::new_rect(ctx, "titan_corona".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 2;
@@ -1597,7 +1597,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let img = crate::scenes::game::helpers::pl_image_cached(art, d)
                 .unwrap_or_else(|| std::sync::Arc::new(crate::images::solid(120, 200, 255, 255)));
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK;
             obj.gravity = 0.0;
@@ -1611,7 +1611,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for k in 0..crate::scenes::game::boss::MAGNETAR_BEAMS {
             let name = format!("magnetar_beam_{k}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, 100.0), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (100.0, 100.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1;
@@ -1622,7 +1622,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         {
             let d = MAGNETAR_FIELD_VISUAL;
             let mut obj = GameObject::new_rect(ctx, "magnetar_field".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
                              image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 2;
@@ -1654,7 +1654,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                     crate::images::conductor_core(d.round().max(2.0) as u32, (86, 200, 190))
                 });
             let mut obj = GameObject::new_rect(ctx, "conductor_core".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: img.into(), color: None }),
                 (d, d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             // The idle loop. Set here so the core breathes from the moment it
             // appears; `update_animation` only advances it while visible.
@@ -1670,7 +1670,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             // The bob: swings across the case's scale slot, one beat per side.
             let bd = CONDUCTOR_CORE_SIZE * 0.17;
             let mut bob = GameObject::new_rect(ctx, "conductor_bob".into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Ellipse(0.0, (bd, bd), 0.0),
                     image: crate::images::circle_cached((bd * 0.5) as u32, 255, 236, 150),
                     color: None,
@@ -1692,7 +1692,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                             sd.round().max(2.0) as u32, (120, 225, 215))
                     });
                 let mut o = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (sd, sd), 0.0), image: img.into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (sd, sd), 0.0), image: img.into(), color: None }),
                     (sd, sd), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 // Each spar rings on its own phase so the ring travels round
                 // the circle instead of all six flashing as one.
@@ -1727,7 +1727,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let rd = CONDUCTOR_DORMANT;
             let ring_img = crate::images::conductor_beat_ring(RING_TEX_R, (150, 240, 235), 210);
             let mut ring = GameObject::new_rect(ctx, "conductor_beat_ring".into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (rd, rd), 0.0), image: ring_img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (rd, rd), 0.0), image: ring_img.into(), color: None }),
                 (rd, rd), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             ring.layer = LAYER_SPACE_HOOK - 1;
             ring.gravity = 0.0;
@@ -1747,7 +1747,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                     let (w, h) = (CONDUCTOR_DORMANT, CONDUCTOR_DORMANT);
                     let img = crate::images::conductor_bar_segment(24, 384, (170, 245, 255));
                     let mut o = GameObject::new_rect(ctx, name.clone().into(),
-                        Some(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img.into(), color: None }),
+                        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img.into(), color: None }),
                         (w, h), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                     o.layer = LAYER_SPACE_HOOK;
                     o.gravity = 0.0;
@@ -1767,7 +1767,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let img = crate::images::conductor_weakpoint(
                 (wd * 0.5).round().max(2.0) as u32, (255, 236, 150));
             let mut o = GameObject::new_rect(ctx, "conductor_weak_zone".into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (wd, wd), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (wd, wd), 0.0), image: img.into(), color: None }),
                 (CONDUCTOR_DORMANT, CONDUCTOR_DORMANT), (-9000.0, -9000.0),
                 vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             o.layer = LAYER_SPACE_HOOK - 1;
@@ -1783,7 +1783,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             // is the physics AABB as well as the drawn extent.
             let ed = CONDUCTOR_EQ_R * 2.0;
             let mut g = GameObject::new_rect(ctx, "conductor_eq".into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Rectangle(0.0, (ed, ed), 0.0),
                     // TRANSPARENT. The guard is drawn entirely by its mega
                     // effect; the object is only the rectangle that effect is
@@ -1813,7 +1813,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             // the boss becomes vulnerable.
             {
                 let mut o = GameObject::new_rect(ctx, "conductor_meter".into(),
-                    Some(Image {
+                    Some(Image { recolor: None,
                         shape: ShapeType::Rectangle(0.0, (CONDUCTOR_METER_W, CONDUCTOR_METER_H), 0.0),
                         image: crate::images::solid(0, 0, 0, 0).into(),
                         color: None,
@@ -1844,7 +1844,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 (VW * BEAT_FIELD_DEPTH, VH)
             };
             let mut o = GameObject::new_rect(ctx, (*name).into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Rectangle(0.0, (w, h), 0.0),
                     image: crate::images::solid(0, 0, 0, 0).into(),
                     color: None,
@@ -1875,7 +1875,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let d = (zr * 2.0).round().max(2.0) as u32;
             let img = crate::images::danger_zone(d / 2, 255, 90, 40);
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: img.into(), color: None }),
                 (d as f32, d as f32), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK;
             obj.gravity = 0.0;
@@ -1889,7 +1889,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..4 {
             let name = format!("colossus_path_{i}");
             let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, COLOSSUS_PATH_THICKNESS), 0.0), image: crate::images::solid(255, 40, 30, 90).into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, COLOSSUS_PATH_THICKNESS), 0.0), image: crate::images::solid(255, 40, 30, 90).into(), color: None }),
                 (100.0, COLOSSUS_PATH_THICKNESS), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = LAYER_SPACE_HOOK - 1; // behind the parts
             obj.gravity = 0.0;
@@ -1904,7 +1904,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let well_d = COLOSSUS_GRAVITY_RANGE * 2.0;
             let img = crate::images::gravity_well_img(400, 140, 90, 220);
             let mut obj = GameObject::new_rect(ctx, name.into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (well_d, well_d), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (well_d, well_d), 0.0), image: img.into(), color: None }),
                 (well_d, well_d), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             obj.layer = 28; // under the parts, so the well reads as a ground zone
             obj.gravity = 0.0;
@@ -1922,7 +1922,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let wall_img = crate::images::solid(0, 0, 0, 0);
             for name in ["arena_wall_l", "arena_wall_r"] {
                 let mut obj = GameObject::new_rect(ctx, name.into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (wall_th, wall_h), 0.0), image: wall_img.clone().into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (wall_th, wall_h), 0.0), image: wall_img.clone().into(), color: None }),
                     (wall_th, wall_h), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = 19; // behind the boss parts / player
                 obj.gravity = 0.0;
@@ -1950,7 +1950,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let cr = 120.0;
             let img = circle_cached(cr as u32, 255, 240, 140);
             let mut charge = GameObject::new_rect(ctx, "colossus_charge".into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (cr * 2.0, cr * 2.0), 0.0), image: img.into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (cr * 2.0, cr * 2.0), 0.0), image: img.into(), color: None }),
                 (cr * 2.0, cr * 2.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             charge.layer = 30;
             charge.gravity = 0.0;
@@ -1960,7 +1960,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
             let core_th = 28.0;
             let mut core = GameObject::new_rect(ctx, "colossus_beam_core".into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, core_th), 0.0), image: crate::images::solid(255, 250, 200, 235).into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, core_th), 0.0), image: crate::images::solid(255, 250, 200, 235).into(), color: None }),
                 (100.0, core_th), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             core.layer = 31; // just above the path field
             core.gravity = 0.0;
@@ -1977,7 +1977,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             for i in 0..COLOSSUS_BEAM_SEGMENTS {
                 let name = format!("colossus_beam_tel_{i}");
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, COLOSSUS_BEAM_THICKNESS), 0.0), image: crate::images::solid(255, 40, 30, 80).into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, COLOSSUS_BEAM_THICKNESS), 0.0), image: crate::images::solid(255, 40, 30, 80).into(), color: None }),
                     (100.0, COLOSSUS_BEAM_THICKNESS), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = LAYER_SPACE_HOOK - 1; // behind the parts
                 obj.gravity = 0.0;
@@ -1990,7 +1990,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 let name = format!("colossus_beam_core_{i}");
                 let core_th = COLOSSUS_BEAM_THICKNESS * 0.46;
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (100.0, core_th), 0.0), image: crate::images::solid(255, 250, 200, 235).into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (100.0, core_th), 0.0), image: crate::images::solid(255, 250, 200, 235).into(), color: None }),
                     (100.0, core_th), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = 31;
                 obj.gravity = 0.0;
@@ -2005,7 +2005,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             for i in 0..COLOSSUS_VENT_SPOKES {
                 let name = format!("colossus_vent_{i}");
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Rectangle(0.0, (COLOSSUS_VENT_LENGTH, COLOSSUS_VENT_THICKNESS), 0.0), image: crate::images::solid(255, 170, 90, 210).into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (COLOSSUS_VENT_LENGTH, COLOSSUS_VENT_THICKNESS), 0.0), image: crate::images::solid(255, 170, 90, 210).into(), color: None }),
                     (COLOSSUS_VENT_LENGTH, COLOSSUS_VENT_THICKNESS), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = 29; // under the parts, over the arena dressing
                 obj.gravity = 0.0;
@@ -2020,7 +2020,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 let r = COLOSSUS_CLAP_WAVE_R;
                 let ring = gwell_ring_cached(r, 190, 220, 255, GWELL_RING_COUNT, 200.0);
                 let mut obj = GameObject::new_rect(ctx, name.into(),
-                    Some(Image { shape: ShapeType::Ellipse(0.0, (r * 2.0, r * 2.0), 0.0), image: ring, color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (r * 2.0, r * 2.0), 0.0), image: ring, color: None }),
                     (r * 2.0, r * 2.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = 32; // over everything the fight draws
                 obj.gravity = 0.0;
@@ -2035,7 +2035,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 let er = COLOSSUS_BEAM_EXPLODE_R1;
                 let img = circle_cached(er as u32, 255, 160, 60);
                 let mut obj = GameObject::new_rect(ctx, name.clone().into(),
-                    Some(Image { shape: ShapeType::Ellipse(0.0, (er * 2.0, er * 2.0), 0.0), image: img.into(), color: None }),
+                    Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (er * 2.0, er * 2.0), 0.0), image: img.into(), color: None }),
                     (er * 2.0, er * 2.0), (-9000.0, -9000.0), vec!["boss".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
                 obj.layer = 31;
                 obj.gravity = 0.0;
@@ -2063,7 +2063,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let id = format!("boss_weak_{i}");
             let mut wp = GameObject::new_rect(
                 ctx, id.clone().into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: ring.clone(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: ring.clone(), color: None }),
                 (d as f32, d as f32), (-6000.0, -6000.0),
                 vec!["boss_weak".into()], (0.0, 0.0), (1.0, 1.0), 0.0,
             );
@@ -2116,7 +2116,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         let acx = BOSS_THRESHOLD_X;
         let acy = BOSS_MARKER_Y - 900.0;
         let mut arr = GameObject::new_rect(ctx, "boss_marker_arrow".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (asz, asz), 0.0), image: arrow_img(asz as u32, 255, 200, 60, 240).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (asz, asz), 0.0), image: arrow_img(asz as u32, 255, 200, 60, 240).into(), color: None }),
             (asz, asz), (acx - asz * 0.5, acy - asz * 0.5),
             vec!["boss_marker".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         arr.rotation = 90.0; // point down at the black hole
@@ -2140,7 +2140,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let id = format!("boss_gen_{i}");
             let mut gen = GameObject::new_rect(
                 ctx, id.clone().into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (gd as f32, gd as f32), 0.0), image: gen_img.clone().into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (gd as f32, gd as f32), 0.0), image: gen_img.clone().into(), color: None }),
                 (gd as f32, gd as f32), (-6000.0, -6000.0),
                 vec!["boss_gen".into()], (0.0, 0.0), (1.0, 1.0), 0.0,
             );
@@ -2170,7 +2170,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             let id = format!("boss_gen_tether_{i}");
             let mut t = GameObject::new_rect(
                 ctx, id.clone().into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Rectangle(0.0, (100.0, DEVOURER_TETHER_WIDTH), 0.0),
                     image: std::sync::Arc::new(solid(0, 0, 0, 0)).into(),
                     color: None,
@@ -2194,7 +2194,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
                 std::sync::Arc::new(solid(0, 0, 0, 0));
             let _ = gwell_ring_cached(BOSS_SIZE * 0.75, C_BOSS_BARRIER.0, C_BOSS_BARRIER.1, C_BOSS_BARRIER.2, 3, 150.0);
             let mut ff = GameObject::new_rect(ctx, "boss_forcefield".into(),
-                Some(Image { shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: ring, color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d as f32, d as f32), 0.0), image: ring, color: None }),
                 (d as f32, d as f32), (-6000.0, -6000.0),
                 vec!["boss_forcefield".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             ff.layer = LAYER_SPACE_HOOK + 2;
@@ -2213,7 +2213,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             bar_img.put_pixel(px, py, image::Rgba([C_BOSS_HP_FILL.0, C_BOSS_HP_FILL.1, C_BOSS_HP_FILL.2, 255]));
         }}
         let mut boss_hp_bar = GameObject::new_rect(ctx, "boss_hp_bar".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (BOSS_HP_BAR_W, BOSS_HP_BAR_H), 0.0), image: bar_img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (BOSS_HP_BAR_W, BOSS_HP_BAR_H), 0.0), image: bar_img.into(), color: None }),
             (BOSS_HP_BAR_W, BOSS_HP_BAR_H), (VW * 0.5 - BOSS_HP_BAR_W * 0.5, VH * 0.12),
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         boss_hp_bar.visible = false;
@@ -2241,7 +2241,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         let asz = 64u32;
         let arrow = arrow_img(asz, C_BOSS_BARRIER.0, C_BOSS_BARRIER.1, C_BOSS_BARRIER.2, 230);
         let mut boss_off_arrow = GameObject::new_rect(ctx, "boss_off_arrow".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (asz as f32, asz as f32), 0.0), image: arrow.clone().into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (asz as f32, asz as f32), 0.0), image: arrow.clone().into(), color: None }),
             (asz as f32, asz as f32), (VW * 0.5, VH * 0.5),
             vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         boss_off_arrow.visible = false;
@@ -2252,7 +2252,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         for i in 0..BOSS_GENERATOR_COUNT {
             let id = format!("gen_arrow_{i}");
             let mut a = GameObject::new_rect(ctx, id.clone().into(),
-                Some(Image { shape: ShapeType::Rectangle(0.0, (asz as f32, asz as f32), 0.0), image: arrow.clone().into(), color: None }),
+                Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (asz as f32, asz as f32), 0.0), image: arrow.clone().into(), color: None }),
                 (asz as f32, asz as f32), (VW * 0.5, VH * 0.5),
                 vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
             a.visible = false;
@@ -2270,7 +2270,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     for i in 0..IMPACT_POOL_SIZE {
         let id = format!("impact_{i}");
         let mut obj = GameObject::new_rect(ctx, id.clone(),
-            Some(Image {
+            Some(Image { recolor: None,
                 shape: ShapeType::Rectangle(0.0, (64.0, 64.0), 0.0),
                 image: solid(0, 0, 0, 0).into(),
                 color: None,
@@ -2290,7 +2290,7 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     for i in 0..BOSS_BOLT_POOL_SIZE {
         let id = format!("boss_bolt_{i}");
         let mut obj = GameObject::new_rect(ctx, id.clone(),
-            Some(Image {
+            Some(Image { recolor: None,
                 shape: ShapeType::Rectangle(0.0, (BOSS_BOLT_W, BOSS_BOLT_H), 0.0),
                 image: crate::scenes::game::helpers::pl_image_fit_cached(
                     ASSET_PL_DEVOURER_BOLT, BOSS_BOLT_W, BOSS_BOLT_H)

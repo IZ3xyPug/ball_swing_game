@@ -143,7 +143,7 @@ fn set_img(c: &mut Canvas, id: &str, img: Arc<image::RgbaImage>, size: (f32, f32
     imgs().lock().unwrap().insert(id.to_string(), img.clone());
     if let Some(o) = c.get_game_object_mut(id) {
         o.size = size;
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None });
     }
 }
 
@@ -226,7 +226,7 @@ fn fade(c: &mut Canvas, id: &str, alpha: f32) {
         o.visible = alpha > 0.02;
         if let (Some(img), true) = (img, o.visible) {
             let size = o.size;
-            o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img,
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img,
                 color: Some(Color(255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0) as u8)) });
         }
     }

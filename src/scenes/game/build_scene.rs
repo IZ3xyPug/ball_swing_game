@@ -1212,7 +1212,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                         // Solid colour circle — clear animation so it doesn't override drawable.
                         obj.animated_sprite = None;
                         let (cr, cg, cb) = PLAYER_CHAR_COLORS[char_idx];
-                        obj.set_image(Image { shape: ShapeType::Ellipse(0.0, (PLAYER_R * 2.0, PLAYER_R * 2.0), 0.0), image: circle_cached(PLAYER_R as u32, cr, cg, cb), color: None });
+                        obj.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (PLAYER_R * 2.0, PLAYER_R * 2.0), 0.0), image: circle_cached(PLAYER_R as u32, cr, cg, cb), color: None });
                     }
                 }
             }
@@ -1225,7 +1225,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 }.min(SHOP_ROPE_COLORS.len() - 1);
                 let (rr, rg, rb) = SHOP_ROPE_COLORS[rope_val];
                 if let Some(obj) = canvas.get_game_object_mut("rope") {
-                    obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (4.0, 4.0), 0.0), image: solid(rr, rg, rb, 255).into(), color: None });
+                    obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (4.0, 4.0), 0.0), image: solid(rr, rg, rb, 255).into(), color: None });
                 }
             }
 
@@ -2141,7 +2141,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 let (sky, _, shown) = sky_for(crate::sky::planet_of(canvas), bg_sel);
                 canvas.set_var("sky_planet_shown", shown as i32);
                 if let Some(obj) = canvas.get_game_object_mut("bg") {
-                    obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: sky.into(), color: None });
+                    obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: sky.into(), color: None });
                     const OVERSCAN: f32 = 200.0;
                     const BG_RAISE: f32 = 150.0;
                     let w = VW + OVERSCAN * 2.0;
@@ -3082,9 +3082,9 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                             // Normal: transparent overlay over aurora gradient.
                             let imgs = BG_IMAGES.get_or_init(compute_bg_images);
                             let img = if in_space {
-                                Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: imgs.space.clone(), color: None }
+                                Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: imgs.space.clone(), color: None }
                             } else {
-                                Image { shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: imgs.transparent_stars.clone(), color: None }
+                                Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: imgs.transparent_stars.clone(), color: None }
                             };
                             if let Some(obj) = c.get_game_object_mut("bg_space") {
                                 obj.set_image(img.clone());

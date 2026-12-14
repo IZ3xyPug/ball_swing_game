@@ -422,7 +422,7 @@ pub(crate) fn hearts_hud_update(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     c.set_var("hearts", Value::I32(hearts));
     if let Some(obj) = c.get_game_object_mut("hearts_hud") {
         let total_w = HEART_W * max as f32 + HEART_GAP * (max as f32 - 1.0);
-        obj.set_image(Image {
+        obj.set_image(Image { recolor: None,
             shape: ShapeType::Rectangle(0.0, (total_w, HEART_H), 0.0),
             image: hearts_img(hearts as u32, max as u32).into(),
             color: None,

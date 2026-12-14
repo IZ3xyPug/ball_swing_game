@@ -24,7 +24,7 @@ pub fn make_black_hole(
     let mut obj = GameObject::build(id)
         .size(d, d)
         .position(x - radius, y - radius)
-        .image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None })
+        .image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None })
         .tag("space_blackhole")
         .gravity_well(radius, SPACE_BLACKHOLE_GRAV_STRENGTH)
         .build(ctx);

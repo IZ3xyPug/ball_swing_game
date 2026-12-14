@@ -1143,7 +1143,7 @@ pub fn tick_slot_icons(c: &mut Canvas) {
                 o.size = (want, want);
                 o.position = (cx - want * 0.5, cy - want * 0.5);
                 let img = if coin { cat_coin_img() } else { None }.unwrap_or_else(|| Arc::new(image::RgbaImage::new(1, 1)));
-                o.set_image(Image { shape: ShapeType::Rectangle(0.0, (want, want), 0.0), image: img, color: None });
+                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (want, want), 0.0), image: img, color: None });
             }
         }
         if !card_visible { continue; }
@@ -1173,7 +1173,7 @@ pub fn update_all_slot_images(c: &mut Canvas, selected: usize, cat: i32) {
             std::sync::Arc::new(shop_card_img(r, g, b, s == SLOT_CENTER))
         };
         if let Some(obj) = c.get_game_object_mut(&format!("shop_slot_{s}")) {
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
             // Keep canonical card bounds to avoid any visual size drift during rapid swaps.
             obj.size = (w, h);
             obj.update_image_shape();
@@ -1397,7 +1397,7 @@ fn tint_original_swatch(c: &mut Canvas, style: usize) {
     let (r, g, b) = crate::cosmetics::rope_tint(style, 0, SHOP_ROPE_COLORS[0]);
     let d = ROPE_SWATCH_D;
     if let Some(o) = c.get_game_object_mut("shop_rope_color_0") {
-        o.set_image(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: circle_cached((d * 0.5) as u32, r, g, b), color: None });
+        o.set_image(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: circle_cached((d * 0.5) as u32, r, g, b), color: None });
     }
 }
 
@@ -1912,7 +1912,7 @@ fn tick_trail_preview(c: &mut Canvas, sel: usize, pcx: f32, pcy: f32) {
         let d = 88.0;
         obj.tags.retain(|t| !t.starts_with("breed_"));
         obj.animated_sprite = None;
-        obj.set_image(Image {
+        obj.set_image(Image { recolor: None,
             shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
             image: circle_cached((d * 0.5) as u32, 235, 235, 235),
             color: None,
@@ -1960,7 +1960,7 @@ pub fn tick_shop_preview(c: &mut Canvas) {
             let (bw, bh) = (700.0, 260.0);
             obj.size = (bw, bh);
             obj.position = (pcx - bw * 0.5, pcy - bh * 0.5);
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: bg_preview_img(sel), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: bg_preview_img(sel), color: None });
         }
         return;
     }
@@ -1977,7 +1977,7 @@ pub fn tick_shop_preview(c: &mut Canvas) {
                 let (bw, bh) = (img.width() as f32, img.height() as f32);
                 obj.size = (bw, bh);
                 obj.position = (pcx - bw * 0.5, pcy - bh * 0.5);
-                obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: img, color: None });
+                obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: img, color: None });
                 obj.visible = true;
             }
             return;
@@ -1992,7 +1992,7 @@ pub fn tick_shop_preview(c: &mut Canvas) {
             let (bw, bh) = (img.width() as f32 * k, img.height() as f32 * k);
             obj.size = (bw, bh);
             obj.position = (pcx - bw * 0.5, pcy - bh * 0.5);
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: img,
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (bw, bh), 0.0), image: img,
                 color: Some(Color(255, 255, 255, (a * 255.0) as u8)) });
             obj.visible = true;
         }
@@ -2108,7 +2108,7 @@ pub fn tick_shop_preview(c: &mut Canvas) {
         } else {
             obj.tags.retain(|t| !t.starts_with("breed_"));
             obj.animated_sprite = None;
-            obj.set_image(Image {
+            obj.set_image(Image { recolor: None,
                 shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
                 image: circle_cached((d * 0.5) as u32, ball_rgb.0, ball_rgb.1, ball_rgb.2),
                 color: None,
@@ -2141,7 +2141,7 @@ pub fn tick_shop_preview(c: &mut Canvas) {
                 let r = max_r * (0.30 + 0.70 * t);
                 let alpha = (36.0 + t * 200.0).min(255.0) as u8;
                 if let Some(obj) = c.get_game_object_mut(&name) {
-                    obj.set_image(Image {
+                    obj.set_image(Image { recolor: None,
                         shape: ShapeType::Ellipse(0.0, (r * 2.0, r * 2.0), 0.0),
                         image: circle_cached(TRAIL_DOT_TEX_R, 255, 255, 255),
                         color: Some(Color(trail_rgb.0, trail_rgb.1, trail_rgb.2, alpha)),
@@ -2205,7 +2205,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         draw_rect(&mut img, 0, strip_h - 3, sw, 3, [170, 140, 255, 130]);
         let sw = bg_w as u32;
         let mut obj = GameObject::new_rect(ctx, "shop_card_strip".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (sw as f32, strip_h as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (sw as f32, strip_h as f32), 0.0), image: img.into(), color: None }),
             (sw as f32, strip_h as f32),
             (-400.0, CARD_CENTER_Y - CARD_H as f32 / 2.0 - 100.0),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
@@ -2238,7 +2238,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             img.put_pixel(px, py, if border { image::Rgba([215, 195, 255, 255]) } else { image::Rgba([112, 76, 210, 215]) });
         }}
         let mut obj = GameObject::new_rect(ctx, "shop_select_btn".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (bw as f32, bh as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (bw as f32, bh as f32), 0.0), image: img.into(), color: None }),
             (bw as f32, bh as f32),
             (VW / 2.0 - bw as f32 / 2.0, strip_bottom_y + 30.0),
             vec!["button".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
@@ -2279,7 +2279,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             }
         }
         let mut obj = GameObject::new_rect(ctx, name.to_string().into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (arrow_w, arrow_h), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (arrow_w, arrow_h), 0.0), image: img.into(), color: None }),
             (arrow_w, arrow_h), (x, arrow_y),
             vec!["button".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         obj.visible = false;
@@ -2303,7 +2303,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             img.put_pixel(px, py, if border { image::Rgba([170, 140, 255, 200]) } else { image::Rgba([36, 26, 82, 160]) });
         }}
         GameObject::new_rect(ctx, "shop_back_btn".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (bw as f32, bh as f32), 0.0), image: img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (bw as f32, bh as f32), 0.0), image: img.into(), color: None }),
             (bw as f32, bh as f32),
             (120.0, VH - 220.0),
             vec!["button".into()], (0.0, 0.0), (1.0, 1.0), 0.0)
@@ -2342,14 +2342,14 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         let panel_w = 1300.0f32;
         let panel_h = 300.0f32;
         let mut preview_panel = GameObject::new_rect(ctx, "shop_preview_panel".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (panel_w, panel_h), 0.0), image: solid(22, 16, 50, 150).into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (panel_w, panel_h), 0.0), image: solid(22, 16, 50, 150).into(), color: None }),
             (panel_w, panel_h), (pcx - panel_w * 0.5, pcy - panel_h * 0.5),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         preview_panel.visible = false;
 
         let bd = 110.0f32;
         let mut preview_ball = GameObject::new_rect(ctx, "shop_preview_ball".into(),
-            Some(Image { shape: ShapeType::Ellipse(0.0, (bd, bd), 0.0), image: circle_cached((bd * 0.5) as u32, 235, 235, 235), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (bd, bd), 0.0), image: circle_cached((bd * 0.5) as u32, 235, 235, 235), color: None }),
             (bd, bd), (pcx - bd * 0.5, pcy - bd * 0.5),
             vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         preview_ball.layer = 46; // above the trail
@@ -2377,7 +2377,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             let name = format!("shop_trail_dot_{i}");
             let d = (TRAIL_DOT_TEX_R * 2) as f32;
             let mut dot = GameObject::new_rect(ctx, name.clone().into(),
-                Some(Image {
+                Some(Image { recolor: None,
                     shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
                     image: circle_cached(TRAIL_DOT_TEX_R, 255, 255, 255),
                     color: Some(Color(255, 255, 255, 200)),
@@ -2418,7 +2418,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         let (r, g, b) = SHOP_ROPE_COLORS[i];
         let d = ROPE_SWATCH_D;
         let mut sw = GameObject::new_rect(ctx, format!("shop_rope_color_{i}").into(),
-            Some(Image { shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
+            Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0),
                          image: circle_cached((d * 0.5) as u32, r, g, b), color: None }),
             (d, d), (x, y), vec!["button".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         sw.layer = 12;
@@ -2443,7 +2443,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             if (r - (d * 0.5 - 6.0)).abs() < 5.0 { image::Rgba([255, 255, 255, 235]) } else { image::Rgba([0, 0, 0, 0]) }
         });
         let mut ring = GameObject::new_rect(ctx, "shop_rope_color_ring".into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: ring_img.into(), color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (d, d), 0.0), image: ring_img.into(), color: None }),
             (d, d), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         ring.layer = 13;
         ring.visible = false;
@@ -2464,7 +2464,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         let img = cache[char_idx][if s == SLOT_CENTER { 1 } else { 0 }].clone();
         let slot_x = VW / 2.0 - w / 2.0 + (s as f32 - SLOT_CENTER as f32) * CARD_SPACING;
         let mut slot = GameObject::new_rect(ctx, format!("shop_slot_{s}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None }),
             (w, h), (slot_x, card_y),
             vec!["shop_card".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         slot.visible = false;
@@ -2474,7 +2474,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
             .build(ctx);
         label.visible = false;
         let mut icon = GameObject::new_rect(ctx, format!("shop_slot_icon_{s}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (ICON_SIZE, ICON_SIZE), 0.0),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (ICON_SIZE, ICON_SIZE), 0.0),
                 image: std::sync::Arc::new(image::RgbaImage::new(1, 1)), color: None }),
             (ICON_SIZE, ICON_SIZE), (slot_x + w * 0.5 - ICON_SIZE * 0.5, card_y + h * 0.5 - 60.0 - ICON_SIZE * 0.5),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
@@ -2491,7 +2491,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         let (cx, cy, cw, ch) = cat_card_rect(i);
         let cat_img = cat_cache[i].clone();
         let mut cat_btn = GameObject::new_rect(ctx, format!("shop_cat_btn_{i}").into(),
-            Some(Image { shape: ShapeType::Rectangle(0.0, (cw, ch), 0.0), image: cat_img, color: None }),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (cw, ch), 0.0), image: cat_img, color: None }),
             (cw, ch), (cx, cy),
             vec!["button".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         cat_btn.visible = false; // shown by init_shop → show_categories

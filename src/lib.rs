@@ -57,6 +57,8 @@ pub struct App;
 
 impl App {
     fn new(ctx: &mut Context) -> impl Drawable {
+        // All text in the bold title style: thick, white-to-lavender, with a drop shadow.
+        quartz::set_bold_titles(true);
         let mut canvas = Canvas::new(ctx, CanvasMode::Landscape);
         canvas.add_scene(build_profile_scene(ctx));
         canvas.add_scene(build_tutorial_scene(ctx));

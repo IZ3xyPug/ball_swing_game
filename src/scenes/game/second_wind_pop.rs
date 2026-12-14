@@ -33,7 +33,7 @@ fn spark_img() -> Arc<image::RgbaImage> {
 
 fn obj(ctx: &mut Context, id: &str, img: Arc<image::RgbaImage>, size: (f32, f32), layer: i32) -> GameObject {
     let mut o = GameObject::new_rect(ctx, id.to_string().into(),
-        Some(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: None }),
         size, (-9000.0, -9000.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     // In the world, not the HUD: it scales with the camera's zoom, centred
     // on the view (a HUD object drifted right when zoomed far in).
@@ -73,7 +73,7 @@ fn place(c: &mut Canvas, id: &str, img: Arc<image::RgbaImage>, centre: (f32, f32
         o.size = size;
         o.position = (centre.0 - size.0 * 0.5, centre.1 - size.1 * 0.5);
         o.rotation = rot;
-        o.set_image(Image { shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: Some(tint) });
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: img, color: Some(tint) });
         o.visible = true;
     }
 }

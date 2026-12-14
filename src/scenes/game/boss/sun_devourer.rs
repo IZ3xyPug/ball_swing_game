@@ -337,7 +337,7 @@ pub(crate) fn tick_generators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                                 eprintln!("gen-check: generator {i} shows its damaged art");
                             }
                             obj.animated_sprite = None;
-                            obj.set_image(Image {
+                            obj.set_image(Image { recolor: None,
                                 shape: ShapeType::Rectangle(0.0, (d, d), 0.0),
                                 image: img,
                                 color: None,

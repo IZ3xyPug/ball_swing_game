@@ -562,7 +562,7 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let art = if i == MAGNETAR_CORE_IDX { ASSET_PL_MAGNETAR_CORE_DAMAGED } else { ASSET_PL_MAGNETAR_POLE_DAMAGED };
                 if let Some(img) = crate::scenes::game::helpers::pl_image_cached(art, size) {
                     o.animated_sprite = None;
-                    o.set_image(Image { shape: ShapeType::Rectangle(0.0, (size, size), 0.0), image: img, color: None });
+                    o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (size, size), 0.0), image: img, color: None });
                     if check { eprintln!("magnetar-check: part {i} shows its damaged art"); }
                 }
             }

@@ -1122,7 +1122,7 @@ fn spawn_spinners(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.position = (x, y - SPAWN_ANIM_DROP); // start above screen (off-screen)
             obj.visible = true; // stay visible so physics bridge applies rotation_momentum
             obj.rotation_momentum = rot_speed; // spin immediately even before drop anim
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (SPINNER_W, SPINNER_H), 0.0), image: spinner_cached(SPINNER_W as u32, SPINNER_H as u32, r, g, b), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (SPINNER_W, SPINNER_H), 0.0), image: spinner_cached(SPINNER_W as u32, SPINNER_H as u32, r, g, b), color: None });
         }
 
         s = st.lock().unwrap();
@@ -1677,7 +1677,7 @@ fn spawn_turrets(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.size = (TURRET_FULL_SIZE, TURRET_FULL_SIZE);
             obj.visible = false;
             obj.layer = 2;
-            obj.set_image(Image { shape: ShapeType::Rectangle(0.0, (TURRET_FULL_SIZE, TURRET_FULL_SIZE), 0.0), image: sprite.into(), color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (TURRET_FULL_SIZE, TURRET_FULL_SIZE), 0.0), image: sprite.into(), color: None });
         }
 
         s = st.lock().unwrap();
