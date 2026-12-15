@@ -1892,7 +1892,15 @@ fn clear_rope_preview(c: &mut Canvas) {
 /// it (and MYSTIC's twin strands), so the preview is the trail itself.
 fn tick_trail_preview(c: &mut Canvas, sel: usize, pcx: f32, pcy: f32) {
     let sel = sel.min(SHOP_TRAIL_COLORS.len() - 1);
-    if c.get_i32("shop_trail_emit") != sel as i32 + 1 {
+    // Particles live in the crystalline world, which only a run creates: on a
+    // shop visit before any run there was none, so the emitters went nowhere
+    // and the preview ball flew bare. A run also makes a new one, dropping
+    // emitters added before it, so the preview checks its emitter is there.
+    if !c.has_crystalline() {
+        c.enable_crystalline();
+    }
+    let emitting = c.particle_system_mut().is_some_and(|particles| particles.has_emitter(PREVIEW_TRAIL_EMITTERS[0]));
+    if c.get_i32("shop_trail_emit") != sel as i32 + 1 || !emitting {
         clear_preview_trail(c);
         c.set_var("shop_trail_emit", sel as i32 + 1);
         for e in crate::scenes::game::build_scene::trail_emitters(SHOP_TRAIL_COLORS[sel], PREVIEW_TRAIL_EMITTERS) {
