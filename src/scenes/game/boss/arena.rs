@@ -909,17 +909,20 @@ pub(crate) fn tick_boss_lights(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
     c.set_light_enabled("boss_light", spawned);
 
-    // Bolts: faint orange light, lit only while the bolt is visible.
-    for i in 0..BOSS_BOLT_POOL_SIZE {
-        let lid = format!("boss_bolt_light_{i}");
-        if c.get_light(&lid).is_none() {
+    // Bolts: faint orange light, lit only while the bolt is visible. The
+    // (light, bolt) names are built once, not formatted twice a bolt a tick.
+    static BOLT_NAMES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    let bolt_names = BOLT_NAMES.get_or_init(|| (0..BOSS_BOLT_POOL_SIZE)
+        .map(|i| (format!("boss_bolt_light_{i}"), format!("boss_bolt_{i}"))).collect());
+    for (lid, bolt) in bolt_names {
+        if c.get_light(lid).is_none() {
             let mut ls = LightSource::new(lid.clone(), (0.0, 0.0), Color(255, 120, 30, 255), 620.0, 0.5);
             ls.casts_shadows = false;
             c.add_light(ls);
-            c.attach_light(&lid, &format!("boss_bolt_{i}"), (0.0, 0.0));
+            c.attach_light(lid, bolt, (0.0, 0.0));
         }
-        let vis = c.get_game_object(&format!("boss_bolt_{i}")).map(|o| o.visible).unwrap_or(false);
-        c.set_light_enabled(&lid, vis);
+        let vis = c.get_game_object(bolt).is_some_and(|o| o.visible);
+        c.set_light_enabled(lid, vis);
     }
 
     // No per-node lights. There used to be one per live hook, always on,

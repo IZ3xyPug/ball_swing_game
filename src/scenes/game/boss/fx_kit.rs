@@ -291,11 +291,14 @@ pub struct Pool {
     pub extra: Vec<Img>,
     made: bool,
     shown: usize,
+    /// `<prefix>_<i>` for every slot, built once: formatting them each tick
+    /// for up to 300 particles was measurable in the Devourer's tick.
+    names: Vec<String>,
 }
 
 impl Pool {
     pub const fn new(prefix: &'static str, cap: usize, layer: i32) -> Self {
-        Pool { prefix, cap, layer, ps: Vec::new(), extra: Vec::new(), made: false, shown: 0 }
+        Pool { prefix, cap, layer, ps: Vec::new(), extra: Vec::new(), made: false, shown: 0, names: Vec::new() }
     }
 
     pub fn emit(&mut self, p: P) {
@@ -317,9 +320,10 @@ impl Pool {
     }
 
     pub fn draw(&mut self, c: &mut Canvas) {
-        if !self.made {
+        if !self.made || self.names.len() < self.cap {
             self.made = true;
-            for i in 0..self.cap { ensure(c, &format!("{}_{i}", self.prefix), self.layer); }
+            self.names = (0..self.cap).map(|i| format!("{}_{i}", self.prefix)).collect();
+            for name in &self.names { ensure(c, name, self.layer); }
         }
         for (i, p) in self.ps.iter().enumerate() {
             let k = (p.life / p.max).clamp(0.0, 1.0); // 1 at birth .. 0 at death
@@ -329,10 +333,11 @@ impl Pool {
             let col = [0, 1, 2].map(|j| (p.rgb[j] as f32 + (p.rgb_end[j] as f32 - p.rgb[j] as f32) * age) as u8);
             let rot = if p.align { p.vy.atan2(p.vx).to_degrees() } else { p.rot };
             let art = if p.shape >= EXTRA { self.extra[p.shape - EXTRA].clone() } else { img(p.shape) };
-            put(c, &format!("{}_{i}", self.prefix), &art, (p.x, p.y), (p.w * g, p.h * g), rot,
+            let Some(name) = self.names.get(i) else { break };
+            put(c, name, &art, (p.x, p.y), (p.w * g, p.h * g), rot,
                 [col[0], col[1], col[2], (a.clamp(0.0, 1.0) * 255.0) as u8]);
         }
-        for i in self.ps.len()..self.shown { hide(c, &format!("{}_{i}", self.prefix)); }
+        for name in self.names.iter().take(self.shown).skip(self.ps.len()) { hide(c, name); }
         self.shown = self.ps.len();
     }
 
@@ -367,18 +372,20 @@ pub struct Bolts {
     pub layer: i32,
     made: bool,
     shown: usize,
+    names: Vec<String>,
 }
 
 impl Bolts {
     pub const fn new(prefix: &'static str, cap: usize, layer: i32) -> Self {
-        Bolts { prefix, cap, layer, made: false, shown: 0 }
+        Bolts { prefix, cap, layer, made: false, shown: 0, names: Vec::new() }
     }
 
     /// Draw these polylines (each with its width and colour) this frame.
     pub fn draw(&mut self, c: &mut Canvas, lines: &[(Vec<(f32, f32)>, f32, [u8; 4])]) {
-        if !self.made {
+        if !self.made || self.names.len() < self.cap * 2 {
             self.made = true;
-            for i in 0..self.cap * 2 { ensure(c, &format!("{}_{i}", self.prefix), self.layer); }
+            self.names = (0..self.cap * 2).map(|i| format!("{}_{i}", self.prefix)).collect();
+            for name in &self.names { ensure(c, name, self.layer); }
         }
         let core = core_img();
         let glow = img(HALO);
@@ -386,13 +393,13 @@ impl Bolts {
         for (pts, w, col) in lines {
             for seg in pts.windows(2) {
                 if k + 2 > self.cap * 2 { break; }
-                strip(c, &format!("{}_{k}", self.prefix), &glow, seg[0], seg[1], w * 4.0,
+                strip(c, &self.names[k], &glow, seg[0], seg[1], w * 4.0,
                       [col[0], col[1], col[2], (col[3] as f32 * 0.45) as u8]);
-                strip(c, &format!("{}_{}", self.prefix, k + 1), &core, seg[0], seg[1], *w, *col);
+                strip(c, &self.names[k + 1], &core, seg[0], seg[1], *w, *col);
                 k += 2;
             }
         }
-        for i in k..self.shown { hide(c, &format!("{}_{i}", self.prefix)); }
+        for name in self.names.iter().take(self.shown).skip(k) { hide(c, name); }
         self.shown = k;
     }
 }

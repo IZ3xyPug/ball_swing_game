@@ -167,12 +167,23 @@ pub fn pl_image_cached(bytes: &'static [u8], size: f32)
 /// sprite quietly missing three of its nine frames animates at the wrong speed
 /// and looks like a timing bug rather than a missing asset.
 pub fn pl_sprite(frames: &[&'static [u8]], size: f32, fps: f32) -> Option<AnimatedSprite> {
+    // One template per (art, size, fps) whose frames every caller shares:
+    // decoding into new `Arc`s per call was a texture upload per frame per spawn.
+    type Key = (Vec<usize>, u32, u32);
+    static TEMPLATES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, AnimatedSprite>>> = std::sync::OnceLock::new();
+    let key: Key = (frames.iter().map(|b| b.as_ptr() as usize).collect(), size.to_bits(), fps.to_bits());
+    let templates = TEMPLATES.get_or_init(Default::default);
+    if let Some(template) = templates.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
+        return Some(template.clone());
+    }
     let decoded: Vec<image::RgbaImage> =
         frames.iter().filter_map(|b| pl_image(b, size)).collect();
     if decoded.len() != frames.len() {
         return None;
     }
-    Some(AnimatedSprite::from_frames(decoded, (size, size), fps))
+    let template = AnimatedSprite::from_frames(decoded, (size, size), fps);
+    templates.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, template.clone());
+    Some(template)
 }
 
 /// Play the player's impact sound, at most once every few ticks.
@@ -252,9 +263,11 @@ pub fn prewarm_hook_artifact() {
 pub fn hook_artifact_anim() -> AnimatedSprite {
     let d = HOOK_ARTIFACT_R * 2.0;
     let size = (d, d);
-    // Clone cached frames — much cheaper than re-decoding from disk each time.
-    let frames = HOOK_ARTIFACT_FRAMES.get_or_init(decode_hook_artifact_frames).clone();
-    let mut anim = AnimatedSprite::from_frames(frames, size, HOOK_ARTIFACT_FPS);
+    // One template whose frames every hook shares: `from_frames` per spawn
+    // wrapped the frames in new `Arc`s, a texture upload per frame per spawn.
+    static TEMPLATE: std::sync::OnceLock<AnimatedSprite> = std::sync::OnceLock::new();
+    let mut anim = TEMPLATE.get_or_init(|| AnimatedSprite::from_frames(
+        HOOK_ARTIFACT_FRAMES.get_or_init(decode_hook_artifact_frames).clone(), size, HOOK_ARTIFACT_FPS)).clone();
     anim.set_fps(0.001);
     anim
 }
@@ -293,8 +306,9 @@ pub fn prewarm_zero_g_overlay() {
 }
 pub fn zero_g_overlay_anim() -> AnimatedSprite {
     let size = (256.0, 256.0); // matches native 256×256 GIF
-    let frames = ZERO_G_OVERLAY_FRAMES.get_or_init(decode_zero_g_overlay_frames).clone();
-    let mut anim = AnimatedSprite::from_frames(frames, size, 16.0);
+    static TEMPLATE: std::sync::OnceLock<AnimatedSprite> = std::sync::OnceLock::new();
+    let mut anim = TEMPLATE.get_or_init(|| AnimatedSprite::from_frames(
+        ZERO_G_OVERLAY_FRAMES.get_or_init(decode_zero_g_overlay_frames).clone(), size, 16.0)).clone();
     anim.set_fps(0.001); // frozen until activated
     anim
 }
@@ -335,8 +349,9 @@ pub fn prewarm_hook_artifact_green() {
 pub fn hook_artifact_green_anim() -> AnimatedSprite {
     let d = HOOK_ARTIFACT_R * 2.0;
     let size = (d, d);
-    let frames = HOOK_ARTIFACT_GREEN_FRAMES.get_or_init(decode_hook_artifact_green_frames).clone();
-    let mut anim = AnimatedSprite::from_frames(frames, size, HOOK_ARTIFACT_FPS);
+    static TEMPLATE: std::sync::OnceLock<AnimatedSprite> = std::sync::OnceLock::new();
+    let mut anim = TEMPLATE.get_or_init(|| AnimatedSprite::from_frames(
+        HOOK_ARTIFACT_GREEN_FRAMES.get_or_init(decode_hook_artifact_green_frames).clone(), size, HOOK_ARTIFACT_FPS)).clone();
     anim.set_fps(0.001);
     anim
 }
