@@ -126,7 +126,7 @@ fn night_for(bg: usize) -> Option<Arc<image::RgbaImage>> {
     let mut b = BUILDING.lock().unwrap();
     if !b.contains(&bg) {
         b.push(bg);
-        quartz::background::Background::run("planet_warm", move || {
+        crate::scenes::game::build_scene::SkyPictures::after_built("planet_warm", move || {
             let img = Arc::new(night_image(bg));
             READY.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap().push((bg, img));
         });

@@ -90,7 +90,7 @@ impl BgImagesBuild {
     /// Starts the build on the web path, a piece per step; on a thread, whole.
     fn warm() {
         if quartz::background::Background::has_threads() {
-            BgImagesBuild::warm();
+            quartz::background::Background::run("build_scene_warm", || { BG_IMAGES.get_or_init(compute_bg_images); });
             return;
         }
         crate::web_steps::WebSteps::run("build_scene_warm", || {
@@ -212,6 +212,45 @@ fn curve_planet(src: &image::RgbaImage) -> image::RgbaImage {
     })
 }
 
+/// Whether the run's sky pictures are built, for work that needs them.
+pub struct SkyPictures;
+
+impl SkyPictures {
+    /// Always where jobs have threads of their own: there a job that asks builds them whole.
+    pub fn are_built() -> bool {
+        quartz::background::Background::has_threads() || BG_IMAGES.get().is_some()
+    }
+
+    /// Uploads the next run's sky and the run's own pictures over the coming frames (PLAY's
+    /// dive into the cat): loaded at once they were 33 MB on the frame the run began.
+    pub fn upload_ahead(c: &Canvas) {
+        c.prewarm_scene("game");
+        let Some(imgs) = BG_IMAGES.get() else { return };
+        let bg_sel = (c.get_i32("player_bg_selected").max(0) as usize).min(imgs.palettes.len() - 1);
+        let planet = crate::sky::planet_of(c);
+        let ready = (planet != 0).then(|| planet_sky_ready(planet, bg_sel)).flatten();
+        let (sky, flip) = ready.map_or_else(|| (imgs.palettes[bg_sel].clone(), imgs.palettes_flip[bg_sel].clone()), |pair| (pair.0.clone(), pair.1.clone()));
+        c.upload_soon([sky, flip, imgs.space.clone(), imgs.transparent_stars.clone()]);
+    }
+
+    /// Runs `work` as job `name` once the pictures are built. On the web it waits in short steps
+    /// for their stepped build: asked first, it built them whole in one job (227 ms).
+    pub fn after_built(name: &'static str, work: impl FnOnce() + Send + 'static) {
+        crate::web_steps::WebSteps::run(name, move || {
+            let mut work = Some(work);
+            move || {
+                if !Self::are_built() {
+                    return false;
+                }
+                if let Some(work) = work.take() {
+                    work();
+                }
+                true
+            }
+        });
+    }
+}
+
 /// Earth's daytime sky picture for a background (Earth's night is built
 /// from it, so the two always match).
 pub fn earth_day_sky(bg_sel: usize) -> Arc<image::RgbaImage> {
@@ -276,7 +315,7 @@ fn planet_sky_ready(planet: usize, bg_sel: usize) -> Option<SkyPair> {
     let mut b = BUILDING.lock().unwrap();
     if *b != Some((planet, bg_sel)) {
         *b = Some((planet, bg_sel));
-        quartz::background::Background::run("build_scene_warm", move || {
+        SkyPictures::after_built("build_scene_warm", move || {
             let p = planet_sky(planet, bg_sel);
             *CURRENT_PEEK.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap() = Some(((planet, bg_sel), p));
         });
@@ -1156,6 +1195,10 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
         Box::new(crate::transition::prewarm),
         Box::new(super::death_screen::prewarm),
         Box::new(super::boss::fx_kit::prewarm),
+        Box::new(|| { let _ = cached_coin_icon_anim(); }),
+        Box::new(|| { let _ = cached_score_x2_icon_anim(); }),
+        Box::new(|| { let _ = crate::images::space_rip_flip_anim_cached(); }),
+        Box::new(|| { let _ = super::helpers::hook_artifact_anim(); }),
     ]);
 
     // Build all game objects and pool structures.

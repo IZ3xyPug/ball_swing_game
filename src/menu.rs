@@ -1285,6 +1285,7 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                 // PLAY opens the dropdown of modes; choosing one launches.
                 if !crate::menu_look::dd_open(c) {
                     crate::menu_look::open_dropdown(c);
+                    crate::scenes::game::build_scene::SkyPictures::upload_ahead(c);
                     return;
                 }
                 if crate::menu_look::dd_fresh(c) { return; }

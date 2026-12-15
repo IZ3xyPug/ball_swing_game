@@ -456,6 +456,8 @@ fn go_with(c: &mut Canvas, scene: &str, slow: bool) {
     c.set_var("tr_t", 0i32);
     c.set_var("tr_next", Value::Str(scene.to_string()));
     ensure_panels(c);
+    // Its pictures arrive while the doors close, not all on the frame it opens.
+    c.prewarm_scene(scene);
 }
 
 /// Start a scene already closed and open it (for a scene entered some other

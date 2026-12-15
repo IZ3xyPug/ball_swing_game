@@ -36,6 +36,7 @@ mod menu;
 pub(crate) mod menu_look;
 pub(crate) mod glow_text;
 pub(crate) mod web_steps;
+pub(crate) mod stepped_gif;
 pub(crate) mod transition;
 pub(crate) mod ui_sfx;
 pub(crate) mod leaderboard;

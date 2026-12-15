@@ -65,6 +65,24 @@ impl WebSteps {
         });
     }
 
+    /// `run_each`, except that a piece marked `true` waits, on the web, until `ready` says so: a
+    /// piece that would otherwise build what another stepped job is building, whole, at once.
+    pub fn run_each_after(name: &'static str, pieces: Vec<(bool, Box<dyn FnOnce() + Send>)>, ready: fn() -> bool) {
+        let must_wait = !Background::has_threads();
+        Self::run(name, move || {
+            let mut waiting = pieces.into_iter().peekable();
+            move || {
+                if must_wait && waiting.peek().is_some_and(|(gated, _)| *gated) && !ready() {
+                    return false;
+                }
+                waiting.next().is_none_or(|(_, piece)| {
+                    piece();
+                    false
+                })
+            }
+        });
+    }
+
     /// The deadline of one step started now.
     pub fn deadline() -> StepDeadline {
         StepDeadline { ends: Instant::now() + Self::STEP }

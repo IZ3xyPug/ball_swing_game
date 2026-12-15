@@ -2,6 +2,12 @@
 // Usage: cargo run --bin headless -- --episodes 5 --frames 3600
 
 fn main() {
+    if std::env::var("HEADLESS_SCENE_CHANGES").is_ok() {
+        let _ = env_logger::try_init();
+    }
+    if main::headless::SceneChanges::run_from_env() {
+        return;
+    }
     if let Ok(spec) = std::env::var("HEADLESS_LABEL") {
         main::headless::write_label(&spec);
         return;

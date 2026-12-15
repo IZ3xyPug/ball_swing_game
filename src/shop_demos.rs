@@ -38,27 +38,48 @@ fn cache() -> &'static Mutex<HashMap<String, Option<AnimatedSprite>>> {
     CACHE.get_or_init(Default::default)
 }
 
-fn decode(id: &str) -> Option<AnimatedSprite> {
-    demo_bytes(id).and_then(|b| AnimatedSprite::new(b, DEMO_SIZE, DEMO_FPS).ok())
+/// The clips as they are decoded.
+struct DemoClips;
+
+impl DemoClips {
+    fn keep(id: &str, clip: Option<AnimatedSprite>) {
+        if let Ok(mut clips) = cache().lock() {
+            clips.insert(id.to_string(), clip);
+        }
+    }
 }
 
 /// Decode every clip off the game thread. A clip is a megabyte or two of
 /// GIF whose every frame is resized to the panel, which took long enough to
 /// freeze the carousel the first time each upgrade was scrolled onto.
-/// Called when the shop opens; idempotent.
+/// On the web a frame per step: the seven clips whole held the page for 2.4 s
+/// as the shop opened. Started with the menu; idempotent.
 pub fn prewarm() {
     static STARTED: OnceLock<()> = OnceLock::new();
     if STARTED.set(()).is_err() { return; }
-    let ids: Vec<&'static str> = crate::profile::PERM_UPGRADES.iter().map(|u| u.id).collect();
-    let work = move || {
-        for id in ids {
-            if cache().lock().unwrap().contains_key(id) { continue; }
-            let s = decode(id);
-            cache().lock().unwrap().insert(id.to_string(), s);
+    crate::web_steps::WebSteps::run("shop_demo_clips", || {
+        let mut waiting = crate::profile::PERM_UPGRADES.iter().map(|u| u.id).collect::<Vec<_>>().into_iter();
+        let mut current: Option<(&'static str, crate::stepped_gif::SteppedGif)> = None;
+        move || {
+            if current.is_none() {
+                let Some(id) = waiting.next() else { return true };
+                let gif = demo_bytes(id).and_then(|bytes| crate::stepped_gif::SteppedGif::new(bytes, DEMO_SIZE));
+                let Some(gif) = gif else {
+                    DemoClips::keep(id, None);
+                    return false;
+                };
+                current = Some((id, gif));
+            }
+            let Some((_, gif)) = current.as_mut() else { return false };
+            let stepped = gif.step(|_| {});
+            if stepped != Ok(false) {
+                if let Some((id, gif)) = current.take() {
+                    DemoClips::keep(id, stepped.ok().and_then(|_| gif.finish(DEMO_FPS)));
+                }
+            }
+            false
         }
-    };
-    // A thread natively; on the web, between ticks (the engine's queue).
-    quartz::background::Background::run("shop_demo_clips", work);
+    });
 }
 
 /// The clip for `id` if it has been decoded yet; never blocks on a decode.

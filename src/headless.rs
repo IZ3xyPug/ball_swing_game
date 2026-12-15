@@ -49,6 +49,9 @@ use crate::menu::{
 };
 use crate::scenes::game::build_game_scene;
 
+mod scene_changes;
+pub use scene_changes::SceneChanges;
+
 // ── Config ────────────────────────────────────────────────────────────────────
 
 /// Reach used by the auto-player when deciding whether a hook is grabbable.
@@ -632,9 +635,14 @@ impl FrameLog {
 
     /// Draw the frame as the game would and time it: (draw-list ms, render ms).
     fn render(canvas: &mut Canvas) -> (f64, f64) {
-        use prism::drawable::Drawable;
         let screen = std::env::var("HEADLESS_SHOT_W").ok().and_then(|v| v.parse::<f32>().ok())
             .map_or((crate::constants::VW, crate::constants::VH), |w| (w, (w * 9.0 / 16.0).round()));
+        Self::render_at(canvas, screen)
+    }
+
+    /// `render` at a given screen size.
+    fn render_at(canvas: &mut Canvas, screen: (f32, f32)) -> (f64, f64) {
+        use prism::drawable::Drawable;
         let list_start = std::time::Instant::now();
         let req = canvas.request_size();
         let sized = canvas.build(screen, req);

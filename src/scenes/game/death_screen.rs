@@ -172,7 +172,10 @@ pub fn begin(c: &mut Canvas, cause: &str) {
             objs.push((txt, quad(txt, (w, h), at, Some(t))));
         }
     }
-    for (id, o) in objs { c.add_game_object(id.to_string(), o); }
+    c.add_game_objects(objs.into_iter().map(|(id, mut piece)| {
+        piece.id = id.to_string();
+        piece
+    }));
 }
 
 /// Take the screen down (leaving the run, either way).

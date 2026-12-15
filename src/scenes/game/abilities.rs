@@ -198,18 +198,20 @@ fn clear_px() -> Arc<image::RgbaImage> {
 fn ensure_hud(c: &mut Canvas) {
     if c.get_game_object(BTN).is_some() { return; }
     let d = AB_BTN.2;
-    c.add_game_object(BTN.into(), hud_quad(BTN, (d, d), base_img(), 9_500));
-    c.add_game_object(FILL.into(), hud_quad(FILL, (d, d), fill_img(0, false), 9_501));
-    c.add_game_object(ICON.into(), hud_quad(ICON, (d, d), icon_img(0), 9_502));
     let mut count = GameObject::build(COUNT).position(AB_BTN.0 + d - 70.0, AB_BTN.1 + d - 64.0)
         .size(110.0, 60.0).layer(9_503).ignore_zoom().finish();
     count.visible = false;
-    c.add_game_object(COUNT.into(), count);
-    c.add_game_object(AIM.into(), hud_quad(AIM, (12.0, 12.0), AbilityTouch::aim_px(), 9_499));
     let mut hint = GameObject::build(HINT).position(AB_BTN.0 + d + 36.0, AB_BTN.1 + d * 0.5 - 30.0)
         .size(1200.0, 60.0).layer(9_503).ignore_zoom().finish();
     hint.visible = false;
-    c.add_game_object(HINT.into(), hint);
+    c.add_game_objects([
+        hud_quad(BTN, (d, d), base_img(), 9_500),
+        hud_quad(FILL, (d, d), fill_img(0, false), 9_501),
+        hud_quad(ICON, (d, d), icon_img(0), 9_502),
+        count,
+        hud_quad(AIM, (12.0, 12.0), AbilityTouch::aim_px(), 9_499),
+        hint,
+    ]);
 }
 
 // ── Firing ───────────────────────────────────────────────────────────────────
