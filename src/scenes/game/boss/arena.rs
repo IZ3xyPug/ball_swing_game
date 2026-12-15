@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 use crate::constants::*;
 use crate::state::*;
 use crate::images::circle_cached;
-use crate::scenes::game::helpers::center_warp_on_player;
 use crate::scenes::game::space_zone::wormhole2_template;
 #[allow(unused_imports)]
 use super::*;
@@ -949,9 +948,6 @@ pub(crate) fn tick_warp_flash(c: &mut Canvas, _st: &Arc<Mutex<State>>) {
     if t <= 0 {
         return;
     }
-    // Keep the warp origin centred on the player so the speed lines converge on
-    // the ball, not the middle of the screen.
-    center_warp_on_player(c);
     c.set_var("warp_flash_ticks", t - 1);
     if t - 1 <= 0 {
         if let Some(obj) = c.get_game_object_mut("warp_flash") {
@@ -1260,12 +1256,10 @@ pub(crate) fn boss_bar_image(fill: f32, trail: f32, flash: f32, accent: (u8, u8,
     })
 }
 
-/// Place a HUD arrow at the screen edge pointing at a world position. If the
-/// world position is on screen the arrow is hidden. `cleft`/`ctop`/`zoom` are
-/// the camera's world-space top-left and zoom.
-pub(crate) fn place_off_arrow(c: &mut Canvas, id: &str, wx: f32, wy: f32, cleft: f32, ctop: f32, zoom: f32) {
-    let sx = (wx - cleft) * zoom;
-    let sy = (wy - ctop) * zoom;
+/// Place a HUD arrow at the screen edge pointing at a world position, from the camera as this
+/// frame draws it (shake and zoom punch in). Hidden while the position is on screen.
+pub(crate) fn place_off_arrow(c: &mut Canvas, id: &str, wx: f32, wy: f32) {
+    let (sx, sy) = c.world_to_drawn_screen((wx, wy));
     let on_screen = sx >= 0.0 && sx <= VW && sy >= 0.0 && sy <= VH;
     let Some(obj) = c.get_game_object_mut(id) else { return; };
     if on_screen {
@@ -1284,8 +1278,9 @@ pub(crate) fn place_off_arrow(c: &mut Canvas, id: &str, wx: f32, wy: f32, cleft:
 
 /// Off-screen indicators during the fight: the boss-name banner, an edge arrow
 /// pointing at the boss, and (only while the player is buffed) edge arrows
-/// pointing at any off-screen generators that still have HP.
-pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
+/// pointing at any off-screen generators that still have HP. Placed from
+/// `PostStep::on_post_camera`, after the camera's move.
+pub(crate) fn place_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let (active, spawned, buff, gens_down) = {
         let s = st.lock().unwrap();
         let gens_down = !s.boss_generator_hp.is_empty() && s.boss_generator_hp.iter().all(|&hp| hp <= 0);
@@ -1304,10 +1299,6 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         return;
     }
 
-    let (cleft, ctop, zoom) = c.camera()
-        .map(|cam| (cam.position.0, cam.position.1, cam.zoom.max(0.1)))
-        .unwrap_or((0.0, 0.0, 1.0));
-
     // Boss-name banner: visible for the length of the fight.
     if let Some(obj) = c.get_game_object_mut("boss_name_text") { obj.visible = true; }
 
@@ -1315,7 +1306,7 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if let Some(boss) = c.get_game_object("boss") {
         let bx = boss.position.0 + BOSS_SIZE * 0.5;
         let by = boss.position.1 + BOSS_SIZE * 0.5;
-        place_off_arrow(c, "boss_off_arrow", bx, by, cleft, ctop, zoom);
+        place_off_arrow(c, "boss_off_arrow", bx, by);
     } else {
         if let Some(obj) = c.get_game_object_mut("boss_off_arrow") { obj.visible = false; }
     }
@@ -1328,7 +1319,7 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if show_gens {
             if let Some(gen) = c.get_game_object(&pooled_name!("boss_gen_", 64, i)) {
                 let gw = BOSS_GENERATOR_R * 2.0;
-                place_off_arrow(c, &id, gen.position.0 + gw * 0.5, gen.position.1 + gw * 0.5, cleft, ctop, zoom);
+                place_off_arrow(c, &id, gen.position.0 + gw * 0.5, gen.position.1 + gw * 0.5);
             } else if let Some(obj) = c.get_game_object_mut(&id) {
                 obj.visible = false;
             }

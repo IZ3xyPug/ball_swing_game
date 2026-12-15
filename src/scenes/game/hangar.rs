@@ -446,7 +446,7 @@ fn holo_wall(bx: f32, y: f32) -> Option<Spot> {
     if d > 8.0 { return Some(Spot::new(1.3, [96.0, 108.0, 116.0])); }
     if d > -6.0 { return Some(strip(0.9)); }
     // The screen: dark glass. What it shows is drawn sharp, and moving, on
-    // its own object over this (`hangar_screen`, `tick_screens`): painted in
+    // its own object over this (`hangar_screen`, `place_screens`): painted in
     // here at the back layer's quarter resolution its lines ran together.
     let _ = (x0, y0);
     let glow = 0.0f32;
@@ -1701,17 +1701,27 @@ fn open(c: &mut Canvas, x: f32, tiles: usize) {
     log::info!("hangar: {} px from x={x:.0}", len);
 }
 
+/// The back layer and the command screens, about the middle of the view as this frame draws it:
+/// from `PostStep::on_post_camera`, after the camera's move (shake and zoom punch in).
+pub(crate) fn place_after_camera(canvas: &mut Canvas) {
+    place_depth(canvas);
+    place_screens(canvas);
+}
+
+/// The world point at the middle of the view as this frame draws it, when there is a camera.
+fn view_middle(canvas: &Canvas) -> Option<(f32, f32)> {
+    canvas.camera()?;
+    Some(canvas.drawn_screen_to_world((VW * 0.5, VH * 0.5)))
+}
+
 /// The back layer, drawn nearer the middle of the view than it is: scaled
 /// about the camera's centre by `DEPTH_X` / `DEPTH_Y`, so it moves a little
 /// slower than the front and slides behind it. The centre is held inside the
 /// station's pillars and band, so its edges never pull out past them.
-fn tick_depth(c: &mut Canvas) {
+fn place_depth(c: &mut Canvas) {
     let (span, back) = { let h = state().lock().unwrap(); (h.span, h.back.clone()) };
     let Some((x0, len)) = span else { return };
-    let Some((cx, cy)) = c.camera().map(|cam| {
-        let z = cam.zoom.max(0.01);
-        (cam.position.0 + VW * 0.5 / z, cam.position.1 + VH * 0.5 / z)
-    }) else { return };
+    let Some((cx, cy)) = view_middle(c) else { return };
     let cx = cx.clamp(x0 + PILLAR_W, x0 + len - PILLAR_W);
     let cy = cy.clamp(CEIL_Y + 300.0, DECK_Y - 300.0);
     for (i, (x, y, w, h)) in back.into_iter().enumerate() {
@@ -1727,20 +1737,16 @@ fn tick_depth(c: &mut Canvas) {
 }
 
 /// The command screens: each on its bay's wall, moved exactly as the back
-/// layer is (see `tick_depth`), showing the loop's current frame.
-fn tick_screens(c: &mut Canvas) {
+/// layer is (see `place_depth`), showing the loop's current frame.
+fn place_screens(c: &mut Canvas) {
     use super::hangar_screen::{frames, TICKS_PER_FRAME, FRAMES};
     let (span, screens, frame, shown) = {
-        let mut h = state().lock().unwrap();
-        h.frame += 1;
+        let h = state().lock().unwrap();
         (h.span, h.screens.clone(), h.frame, h.screen_frame)
     };
     if span.is_none() || screens.is_empty() { return; }
     let Some((x0, len)) = span else { return };
-    let Some((cx, cy)) = c.camera().map(|cam| {
-        let z = cam.zoom.max(0.01);
-        (cam.position.0 + VW * 0.5 / z, cam.position.1 + VH * 0.5 / z)
-    }) else { return };
+    let Some((cx, cy)) = view_middle(c) else { return };
     let cx = cx.clamp(x0 + PILLAR_W, x0 + len - PILLAR_W);
     let cy = cy.clamp(CEIL_Y + 300.0, DECK_Y - 300.0);
     let f = (frame / TICKS_PER_FRAME) as usize % FRAMES;
@@ -1815,8 +1821,9 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     for (id, img, x, y, w, hh) in batch {
         place(c, &id, img, x, y, w, hh);
     }
-    tick_depth(c);
-    tick_screens(c);
+    if let Ok(mut h) = state().lock() {
+        h.frame += 1;
+    }
     let (px, dist, blocked) = {
         let s = st.lock().unwrap();
         (s.px, s.distance, s.in_space_mode || s.space_launch_active || s.boss_active || s.dead)

@@ -165,11 +165,18 @@ A slow frame does not stretch one tick: it runs N whole ticks. Hitstop runs none
   `momentum`), never `State`.
   - `on_post_solve`: anything particles are emitted from this frame (MYSTIC's strand guides),
     because emitters re-read their objects right after it.
-  - `on_post_update`: everything else drawn at a body (the rope, air shield, aim line, magnet ring).
+  - `on_post_update`: everything else drawn at a body (the rope, air shield, magnet ring).
+  - `on_post_camera`: anything placed from the camera (below).
 - **Screen-space marks of world things** (off-screen arrows, pops, flashes, anything converted
-  world -> screen) need the camera of THIS frame. The engine is gaining a hook that runs after the
-  camera step, before layout and render (see `../ENGINE_CHANGES.md`, newest entries, for its
-  exact name). Place them there, not from last frame's camera.
+  world -> screen or sized in screen px) need the camera of THIS frame. Place them in the
+  plugin hook `QuartzPlugin::on_post_camera(&mut self, canvas)`: it runs every tick after the
+  camera's move (position, zoom, roll, shake, zoom punch all final), before layout, lighting and
+  render, so what it moves is drawn the same frame. Convert with `canvas.world_to_drawn_screen`
+  (world -> screen) and `canvas.drawn_screen_to_world` (screen -> world, for world things held
+  still on screen); size with `camera.drawn_zoom()`, not `camera.zoom`. It also runs on catch-up
+  ticks and while paused: placement only, no game logic. Ball Swing's boss and generator
+  arrows, comet warnings, second-wind pop, hangar back layer, Omni's aim line and warp overlay
+  are placed there (`PostStep::on_post_camera`).
 - **Both ends of a link are final.** A rope, tether or beam reads both of its ends after the
   step: a drifting node, a moving boss part or a Serpent segment moves during the step too.
 - **A picture is cropped to its quad, not shrunk.** One big shared picture drawn on a smaller
@@ -193,7 +200,7 @@ workspace root; `.cortex/cortex.ps1` on Windows takes the same arguments):
 ./.cortex/cortex.sh -- anti-pattern add \
   --description "Effects placed from pre-step positions misalign: Ball Swing visuals that follow a moving body were set in tick callbacks from State or a one-frame velocity guess, so they trail or lead the drawn body on catch-up frames, substeps, collisions and hitstop" \
   --wrong "In on_update / tick_*: place the rope, shield, ring, beam, tether or emitter guide from s.px/s.vx or the object's position, or project pos + velocity * 1 frame (VEL_LOOK); convert world -> screen with last frame's camera" \
-  --correct "Attach to the object (attach_emitter_to / attach_light / attach_effect) so the engine places it, or place it in the PostStep plugin (src/scenes/game/post_step.rs): on_post_solve for emitter sources, on_post_update for the rest, reading the body's final object position; screen marks in the engine's after-camera hook. Prove with HEADLESS_ROPE_GAUGE=1 and HEADLESS_CATCHUP=20:3" \
+  --correct "Attach to the object (attach_emitter_to / attach_light / attach_effect) so the engine places it, or place it in the PostStep plugin (src/scenes/game/post_step.rs): on_post_solve for emitter sources, on_post_update for the rest, reading the body's final object position; screen marks and anything sized in screen px in on_post_camera (QuartzPlugin::on_post_camera, after the camera's move), converted with canvas.world_to_drawn_screen / drawn_screen_to_world and camera.drawn_zoom(). Prove with HEADLESS_ROPE_GAUGE=1 and HEADLESS_CATCHUP=20:3" \
   --tags "ball_swing, crystalline, physics step, post step, final positions, effects, attachments, rope, tether, VEL_LOOK, lag frame, catch-up, camera, misaligned"
 
 ./.cortex/cortex.sh -- anti-pattern add \

@@ -499,7 +499,8 @@ impl AbilityTouch {
     /// Omni's aim as a line out of the cat, the way it will fly: the thumb
     /// itself is off on the left, under the player's own hand. Hidden inside
     /// the dead zone, where a lift spends nothing. `cat` is the ball's centre
-    /// after the physics step; sizes are screen px, so they are divided by the zoom.
+    /// after the physics step; sizes are screen px, so they are divided by the zoom this frame
+    /// draws at (placed after the camera's move, zoom punch in).
     pub(crate) fn place_aim(canvas: &mut Canvas, cat: (f32, f32)) {
         let due = canvas.get_i32(AIM_DUE);
         if due == 0 { return; }
@@ -507,7 +508,7 @@ impl AbilityTouch {
         let (dx, dy) = (canvas.get_f32("ab_aim_dx"), canvas.get_f32("ab_aim_dy"));
         let drag = dx.hypot(dy);
         let aimed = due == 2 && canvas.get_bool("ab_aiming") && drag >= AimDrag::DEADZONE;
-        let zoom = canvas.camera().map_or(1.0, |cam| cam.zoom).max(0.01);
+        let zoom = canvas.camera().map_or(1.0, quartz::Camera::drawn_zoom).max(0.01);
         let Some(line) = canvas.get_game_object_mut(AIM) else { return };
         line.visible = aimed;
         if !aimed { return; }

@@ -138,14 +138,19 @@ fn tick(c: &mut Canvas) {
     }
     c.set_var(VAR, t + 1);
     slow_time(c, t);
+}
+
+/// The heart and its sparks for the frame `tick` just counted, held at the middle of the view as
+/// this frame draws it: from `PostStep::on_post_camera`, once the camera has moved.
+pub(crate) fn place_after_camera(canvas: &mut Canvas) {
+    let t = match canvas.get_var(VAR) { Some(Value::I32(next)) => next - 1, _ => 0 };
+    if t <= 0 || t > LEN { return; }
     let tf = t as f32;
-    // The middle of the view, in world units, and how big to draw it there:
-    // the heart grows and shrinks with the zoom, but only so far — zoomed in
-    // near the ground it would fill the screen.
-    let (centre, z) = c.camera().map_or(((VW * 0.5, VH * 0.45), 1.0), |cam| {
-        let z = cam.zoom.max(0.01);
-        ((cam.position.0 + VW * 0.5 / z, cam.position.1 + VH * 0.45 / z), z)
-    });
+    // The middle of the view as drawn (shake and zoom punch in), in world units, and how big to
+    // draw it there: the heart grows and shrinks with the zoom, but only so far (zoomed in near
+    // the ground it would fill the screen).
+    let centre = canvas.drawn_screen_to_world((VW * 0.5, VH * 0.45));
+    let z = canvas.camera().map_or(1.0, quartz::Camera::drawn_zoom).max(0.01);
     let k = z.clamp(0.5, 0.9) / z;
 
     // The heart: up from below with an overshoot, a squash-and-stretch
@@ -170,7 +175,7 @@ fn tick(c: &mut Canvas) {
     let wobble = 9.0 * (tf * 0.3).sin() * (1.0 - tf / LEN as f32);
     // Slightly see-through, so the fight under it still reads.
     let a = (alpha * 0.78 * 255.0) as u8;
-    place(c, "sw_pop_heart", heart_img(), (centre.0, centre.1 + lift),
+    place(canvas, "sw_pop_heart", heart_img(), (centre.0, centre.1 + lift),
         (HEART.0 * scale * sx, HEART.1 * scale * sy), wobble, Color(255, 255, 255, a));
 
     // Sparks: burst out of the heart as it lands, slow, drift and fall,
@@ -179,7 +184,7 @@ fn tick(c: &mut Canvas) {
     for i in 0..SPARKS {
         let id = pooled_name!("sw_pop_spark_", 64, i);
         if since <= 0.0 {
-            if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
+            if let Some(o) = canvas.get_game_object_mut(&id) { o.visible = false; }
             continue;
         }
         let fi = i as f32;
@@ -191,7 +196,7 @@ fn tick(c: &mut Canvas) {
         let life = (1.0 - since / (LEN as f32 - RISE as f32 * 0.6)).clamp(0.0, 1.0);
         let col = match i % 3 { 0 => (110, 255, 150), 1 => (255, 220, 90), _ => (240, 70, 80) };
         let sz = SPARK * (0.6 + 0.8 * h) * (0.4 + 0.6 * life) * k;
-        place(c, &id, spark_img(), p, (sz, sz), since * (8.0 + 10.0 * h) + fi * 20.0,
+        place(canvas, &id, spark_img(), p, (sz, sz), since * (8.0 + 10.0 * h) + fi * 20.0,
             Color(col.0, col.1, col.2, (life.powf(0.7) * 255.0) as u8));
     }
 }

@@ -1808,7 +1808,6 @@ fn serpent_wormhole_gambit(
             obj.position = (drop.0 - PLAYER_R, drop.1 - PLAYER_R);
             obj.momentum = (0.0, 0.0);
         }
-        crate::scenes::game::helpers::center_warp_on_player(c);
         // Every entry hole closes the moment one of them lands. Left open they
         // were re-seeded around the player on the very next frame and took them
         // again mid-bite; and the set having done its job is the read — the

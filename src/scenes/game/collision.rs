@@ -644,64 +644,11 @@ fn tick_comet_warnings(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
     s.comet_warn_live.retain(|w| w.timer < COMET_WARN_TOTAL);
 
-    // Snapshot still-active warnings for visual updates.
-    let active: Vec<CometWarn> = s.comet_warn_live.clone();
     drop(s);
 
-    // Camera bounds in world space — used to keep warnings visible on screen.
-    let (cam_left, cam_top, cam_zoom) = if let Some(cam) = c.camera() {
-        (cam.position.0, cam.position.1, cam.zoom.max(0.1))
-    } else {
-        (0.0, 0.0, 1.0)
-    };
-    let view_w = VW / cam_zoom;
-    let view_h = VH / cam_zoom;
-    let margin = 80.0;
-
-    /// Compute the (ndx, ndy) incoming direction and clamp the warning center
-    /// to the visible viewport. Returns (ndx, ndy, cx, cy).
-    fn warn_dir_and_center(
-        h_offset: f32, v_offset: f32, gravity_dir: f32,
-        player_px: f32, player_py: f32,
-        cam_left: f32, cam_top: f32, view_w: f32, view_h: f32,
-        w_scaled: f32, h_scaled: f32, margin: f32,
-    ) -> (f32, f32, f32, f32) {
-        // Comet always comes from "away from the play floor" — flip dir_dy with gravity.
-        let dir_dx = h_offset;
-        let dir_dy = -v_offset * gravity_dir; // negative = above in normal gravity
-        let dir_len = (dir_dx * dir_dx + dir_dy * dir_dy).sqrt().max(1.0);
-        let ndx = dir_dx / dir_len;
-        let ndy = dir_dy / dir_len;
-
-        let cam_right  = cam_left + view_w;
-        let cam_bottom = cam_top  + view_h;
-        let cx = (player_px + ndx * view_w * 0.45)
-            .clamp(cam_left   + margin + w_scaled * 0.5, cam_right  - margin - w_scaled * 0.5);
-        let cy = (player_py + ndy * view_h * 0.45)
-            .clamp(cam_top    + margin + h_scaled * 0.5, cam_bottom - margin - h_scaled * 0.5);
-        (ndx, ndy, cx, cy)
-    }
-
-    // Update in-progress warnings: follow player, scale during phase-2 intro.
-    for w in &active {
-        let img   = warn_image_for_timer(w.timer);
-        let scale = warn_size_scale(w.timer);
-        let w_scaled = COMET_WARN_W * scale;
-        let h_scaled = COMET_WARN_H * scale;
-        let (_, _, cx, cy) = warn_dir_and_center(
-            w.h_offset, w.v_offset, gravity_dir,
-            player_px, player_py,
-            cam_left, cam_top, view_w, view_h,
-            w_scaled, h_scaled, margin,
-        );
-        if let Some(obj) = c.get_game_object_mut(&w.warn_obj_id) {
-            obj.set_image(img);
-            obj.size     = (w_scaled, h_scaled);
-            obj.position = (cx - w_scaled * 0.5, cy - h_scaled * 0.5);
-            // Always keep warning upright regardless of gravity flip.
-            obj.rotation = 0.0;
-        }
-    }
+    // The view as the last frame drew it (the warnings were placed in it), in world space.
+    let (cam_left, cam_top, view_w, view_h) = comet_view(c);
+    let margin = COMET_WARN_MARGIN;
 
     // Spawn comets whose warning has finished.
     // Derive spawn position from the ACTUAL warning center (same projection + clamp the
@@ -767,6 +714,74 @@ fn tick_comet_warnings(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         s.warn_free.push(w.warn_obj_id.clone());
         s.comet_live.push((w.comet_id.clone(), vx, vy, COMET_LIFETIME));
     }
+}
+
+/// How far a warning stays inside the view's edge, world units at zoom 1.
+const COMET_WARN_MARGIN: f32 = 80.0;
+
+/// The view as this frame draws it (shake and zoom punch in): its world top left and size.
+fn comet_view(canvas: &Canvas) -> (f32, f32, f32, f32) {
+    let zoom = canvas.camera().map_or(1.0, quartz::Camera::drawn_zoom).max(0.1);
+    let (left, top) = canvas.drawn_screen_to_world((0.0, 0.0));
+    (left, top, VW / zoom, VH / zoom)
+}
+
+/// The live warnings, held inside the view as this frame draws it and beside the ball where the
+/// step left it: from `PostStep::on_post_camera`, after the camera's move.
+pub(crate) fn place_comet_warnings(canvas: &mut Canvas, st: &Arc<Mutex<State>>) {
+    let Ok(state) = st.lock() else { return };
+    if state.comet_warn_live.is_empty() { return; }
+    let (active, gravity_dir) = (state.comet_warn_live.clone(), state.gravity_dir);
+    let fallback = (state.px, state.py);
+    drop(state);
+    let (player_px, player_py) = canvas.get_game_object("player")
+        .map_or(fallback, |ball| (ball.position.0 + ball.size.0 * 0.5, ball.position.1 + ball.size.1 * 0.5));
+    let (cam_left, cam_top, view_w, view_h) = comet_view(canvas);
+    let margin = COMET_WARN_MARGIN;
+    // Update in-progress warnings: follow player, scale during phase-2 intro.
+    for w in &active {
+        let img   = warn_image_for_timer(w.timer);
+        let scale = warn_size_scale(w.timer);
+        let w_scaled = COMET_WARN_W * scale;
+        let h_scaled = COMET_WARN_H * scale;
+        let (_, _, cx, cy) = warn_dir_and_center(
+            w.h_offset, w.v_offset, gravity_dir,
+            player_px, player_py,
+            cam_left, cam_top, view_w, view_h,
+            w_scaled, h_scaled, margin,
+        );
+        if let Some(obj) = canvas.get_game_object_mut(&w.warn_obj_id) {
+            obj.set_image(img);
+            obj.size     = (w_scaled, h_scaled);
+            obj.position = (cx - w_scaled * 0.5, cy - h_scaled * 0.5);
+            // Always keep warning upright regardless of gravity flip.
+            obj.rotation = 0.0;
+        }
+    }
+}
+
+/// Compute the (ndx, ndy) incoming direction and clamp the warning center
+/// to the visible viewport. Returns (ndx, ndy, cx, cy).
+fn warn_dir_and_center(
+    h_offset: f32, v_offset: f32, gravity_dir: f32,
+    player_px: f32, player_py: f32,
+    cam_left: f32, cam_top: f32, view_w: f32, view_h: f32,
+    w_scaled: f32, h_scaled: f32, margin: f32,
+) -> (f32, f32, f32, f32) {
+    // Comet always comes from "away from the play floor" — flip dir_dy with gravity.
+    let dir_dx = h_offset;
+    let dir_dy = -v_offset * gravity_dir; // negative = above in normal gravity
+    let dir_len = (dir_dx * dir_dx + dir_dy * dir_dy).sqrt().max(1.0);
+    let ndx = dir_dx / dir_len;
+    let ndy = dir_dy / dir_len;
+
+    let cam_right  = cam_left + view_w;
+    let cam_bottom = cam_top  + view_h;
+    let cx = (player_px + ndx * view_w * 0.45)
+        .clamp(cam_left   + margin + w_scaled * 0.5, cam_right  - margin - w_scaled * 0.5);
+    let cy = (player_py + ndy * view_h * 0.45)
+        .clamp(cam_top    + margin + h_scaled * 0.5, cam_bottom - margin - h_scaled * 0.5);
+    (ndx, ndy, cx, cy)
 }
 
 /// Returns the correct warning image based on elapsed ticks.

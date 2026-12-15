@@ -6,7 +6,9 @@
 //! step behind the drawn ball, more on a catch-up frame's ticks and none at all in hitstop. This
 //! plugin runs after the step instead: `on_post_solve` moves the MYSTIC strands' guides before
 //! the engine spawns this frame's particles from them, and `on_post_update` (after the terrain
-//! push-out) lays the rope, the air shield, Omni's aim line and the magnet debug ring.
+//! push-out) lays the rope, the air shield and the magnet debug ring. Whatever is placed from the
+//! camera waits for `on_post_camera`, after the camera's move: read before it, the camera is a
+//! step old (and without this frame's shake and zoom punch), so a mark trails what it marks.
 
 use std::any::Any;
 use std::sync::{Arc, Mutex};
@@ -190,6 +192,29 @@ impl PostStep {
         }
     }
 
+    /// Everything held on screen or sized in screen px: the boss and generator edge arrows, the
+    /// comet warnings, the second-wind pop, the hangar's back layer, Omni's aim line, and the
+    /// warp overlay on the ball. Also run by the headless mark gauge. (`on_post_camera`), callable again by the headless mark gauge.
+    pub(crate) fn place_from_camera(canvas: &mut Canvas) {
+        if !canvas.is_scene("game") { return; }
+        if let Some(run) = Self::run() {
+            super::boss::place_boss_indicators(canvas, &run);
+            super::collision::place_comet_warnings(canvas, &run);
+        }
+        super::second_wind_pop::place_after_camera(canvas);
+        super::hangar::place_after_camera(canvas);
+        let Some(ball) = Self::ball(canvas) else { return };
+        Self::centre_warp(canvas, ball);
+        super::abilities::AbilityTouch::place_aim(canvas, ball.centre);
+    }
+
+    /// The warp overlay, while shown, centred on the ball so its speed lines or wormhole meet
+    /// where the ball is drawn (its size is set by each warp).
+    fn centre_warp(canvas: &mut Canvas, ball: Ball) {
+        let Some(warp) = canvas.get_game_object_mut("warp_flash").filter(|warp| warp.visible) else { return };
+        warp.position = (ball.centre.0 - warp.size.0 * 0.5, ball.centre.1 - warp.size.1 * 0.5);
+    }
+
     /// The MYSTIC strands' guides, weaving round the ball before its particles spawn.
     fn weave_mystic(canvas: &mut Canvas, ball: Ball) {
         if !matches!(canvas.get_var(super::mystic_trail::VAR), Some(Value::Bool(true))) {
@@ -219,6 +244,9 @@ impl QuartzPlugin for PostStep {
         Self::place_rope(canvas, ball);
         self.place_airshield(canvas, ball);
         Self::place_magnet_ring(canvas, ball);
-        super::abilities::AbilityTouch::place_aim(canvas, ball.centre);
+    }
+
+    fn on_post_camera(&mut self, canvas: &mut Canvas) {
+        Self::place_from_camera(canvas);
     }
 }

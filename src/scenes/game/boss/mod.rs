@@ -143,7 +143,6 @@ pub fn tick_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         tick_clap_wave(c, st);
     }
     tick_boss_hud(c, st);
-    tick_boss_indicators(c, st);
     tick_boss_lights(c, st);
     tick_buff_node_elec(c, st);
     buff_orb::tick_buff_orb(c, st);

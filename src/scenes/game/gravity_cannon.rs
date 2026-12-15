@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::constants::*;
 use crate::state::*;
-use super::helpers::center_warp_on_player;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -915,7 +914,6 @@ pub fn tick_cannon_warp(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.momentum = (0.0, 0.0);
             obj.gravity = 0.0;
         }
-        center_warp_on_player(c);
         if ticks <= 0 {
             // Transition: the flash hides the cut, then teleport + incoming.
             if let Some(cam) = c.camera_mut() {
@@ -939,8 +937,7 @@ pub fn tick_cannon_warp(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             c.set_var("warp_flash_ticks", ticks - 1);
         }
     } else if phase == 2 {
-        // Incoming: reverse speed lines centred on the player at the receiver.
-        center_warp_on_player(c);
+        // Incoming: reverse speed lines centred on the player at the receiver (`PostStep`).
         if ticks <= 0 {
             // Warp done; hand control back so the receiving cannon settles/fires.
             c.set_var("cannon_warp_phase", Value::I32(0));
