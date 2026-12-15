@@ -374,6 +374,12 @@ To SEE an effect before it reaches a device:
   `frame:` log, which must be 0 at steady state.
 - `GameObject::size` is BOTH the drawn size and the collision box. Rasterise
   textures small and let `size` scale them.
+- Boss particles on GPU emitters (`boss/gpu_fx.rs`) beat the game-object pools
+  only for the Sun Devourer (tick 0.61 -> 0.32 ms, tick + render 3.19 -> 2.59 ms,
+  2026-12-15). The Colossus, Serpent, Titan and Conductor twins measured no
+  cheaper (within 0.06 ms over 8 pairs) and were deleted. A sprayed effect that
+  must stop with a phase change calls `canvas.hold_particles(prefix, frozen)`
+  every tick, or its trails drain into a knot on the frozen source.
 - Large 2D effects are FILL-bound, not CPU-bound: count drawn area first. A
   straight polyline needs ONE quad.
 
@@ -577,6 +583,12 @@ To SEE an effect before it reaches a device:
   mtime, so cargo replayed the stale build. Fix: `touch` the file after a restore.
 - **macOS BSD grep matches nothing when the pattern has `\b`.** Also quote
   `--include='*.rs'` in zsh.
+- **Two timing runs of the same build disagreed by 3x.** Two causes (G9,
+  2026-12-15): runs launched from a background shell sometimes settled slow
+  (fixed: `HEADLESS_FRAME_LOG` raises the timed thread's QoS), and a run can take
+  another path through the same seed (the `ep 0` line reads `speed=74.0
+  grabs=31` instead of the usual). Fix: compare only runs whose `ep 0` lines
+  match, alternate the arms, and use several pairs; one pair is not a verdict.
 - **The headless flare audit falsely reported missing shelters.** It used
   `objects_in_radius`, which skips hidden objects, and new nodes are hidden until
   they animate in. Fix: scan the pool by tag and compare x.

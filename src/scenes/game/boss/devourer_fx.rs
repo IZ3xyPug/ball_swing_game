@@ -10,6 +10,9 @@
 //! * its lunge leaves a wake of dark corona and a ring where it sets off;
 //! * the generators' tethers crackle with dark-gold lightning.
 //!
+//! The corona, the lunge and the bolts' trails are GPU emitters (render audit G9: tick 0.61 ->
+//! 0.32 ms, tick + render 3.19 -> 2.59 ms against the game-object pools they replaced).
+//!
 //! Visual only: it reads where the fight puts things and never changes them.
 
 use quartz::*;
@@ -17,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::constants::*;
 use crate::state::*;
-use super::fx_kit::{self as k, Bolts, P, Pool};
+use super::fx_kit::{self as k, Bolts};
 use super::gpu_fx::{Anchor, Spray, Trailed, Trails};
 
 const EMBER: [u8; 3] = [255, 170, 60];
@@ -27,19 +30,17 @@ const SMOKE_C: [u8; 3] = [70, 25, 40];
 struct Fx {
     rng: u64,
     t: u32,
-    corona: Pool,
-    smoke: Pool,
-    embers: Pool,
     bolts: Bolts,
     was_lunging: bool,
     made: bool,
     gpu: GpuCorona,
     bolt_trails: Trails,
+    /// The bolts in flight this tick, kept between ticks so none is allocated.
+    trailed: Vec<Trailed>,
 }
 
-/// The corona, its rim embers, the lunge's wake, sparks and ring as GPU emitters
-/// (`LookOptions::gpu_bursts`); each particle stays where it was released, as in the pools.
-/// The bolts' smoke and embers stay in the pools for now.
+/// The corona, its rim embers, the lunge's wake, sparks and ring; each particle stays where it
+/// was released.
 struct GpuCorona {
     flames: Anchor,
     embers: Anchor,
@@ -152,14 +153,12 @@ fn fx() -> &'static Mutex<Fx> {
     F.get_or_init(|| Mutex::new(Fx {
         rng: 0xDE_70_0E2,
         t: 0,
-        corona: Pool::new("dfx_corona", 90, 20),
-        smoke: Pool::new("dfx_smoke", 90, 29),
-        embers: Pool::new("dfx_ember", 100, 31),
         bolts: Bolts::new("dfx_bolt", 60, 19),
         was_lunging: false,
         made: false,
         gpu: GpuCorona::new(),
         bolt_trails: Fx::bolt_trails(),
+        trailed: Vec::new(),
     }))
 }
 
@@ -175,7 +174,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if !on {
         if f.made {
             f.made = false;
-            f.corona.clear(c); f.smoke.clear(c); f.embers.clear(c); f.bolts.draw(c, &[]);
+            f.bolts.draw(c, &[]);
             f.gpu.clear(c);
             f.bolt_trails.clear(c);
             k::hide(c, "dfx_rim");
@@ -191,50 +190,20 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if !frozen { f.t = f.t.wrapping_add(1); }
     let t = f.t as f32;
     let rng = &mut { f.rng };
-    let tau = std::f32::consts::TAU;
-    let on_gpu = Spray::is_on();
+    // A phase change holds the fight still: its particles neither age nor release while it lasts.
+    c.hold_particles("dfx_g_", frozen);
 
     // ── The body's corona ──
     let body = c.get_game_object("boss").filter(|o| o.visible)
         .map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5));
     if let (Some((x, y)), true) = (body, alive) {
-        let r = DEVOURER_BODY_SIZE * 0.5;
         let s = DEVOURER_BODY_SIZE * (2.4 + 0.1 * (t * 0.07).sin());
         k::put(c, "dfx_rim", &k::img(k::HALO), (x, y), (s, s), 0.0, [255, 130, 50, 255]);
-        if on_gpu { f.gpu.follow(c, (x, y), lunging && !frozen); }
-        if !frozen && !on_gpu {
-            for _ in 0..4 {
-                let a = k::rnd(rng) * tau;
-                let h = r * (0.7 + 0.6 * k::rnd(rng));
-                let (px, py) = (x + a.cos() * r * 0.92, y + a.sin() * r * 0.92);
-                f.corona.emit(P::at(px + a.cos() * h * 0.4, py + a.sin() * h * 0.4).vel(a.cos() * 3.0, a.sin() * 3.0)
-                    .life(26.0 + 16.0 * k::rnd(rng)).size(h * 0.45, h).grow(-0.3)
-                    // The flame shape stands tip-up; turn it to point out of the rim.
-                    .rot(a.to_degrees() + 90.0, 0.0).shape(k::FLAME).rgb([255, 225, 130], [230, 40, 20]).fade_in(0.15));
-            }
-            if f.t % 3 == 0 {
-                let a = k::rnd(rng) * tau;
-                f.embers.emit(P::at(x + a.cos() * r, y + a.sin() * r).vel(a.cos() * 6.0, a.sin() * 6.0 - 1.0)
-                    .life(50.0).size(30.0, 30.0).drag(0.98).shape(k::DOT).rgb(EMBER, RIM));
-            }
-        }
-        // ── The lunge: a wake of dark corona, a ring where it set off ──
-        if lunging && !frozen {
-            if !f.was_lunging {
-                k::trace("devourer lunge");
-                if on_gpu { f.gpu.ring(c, (x, y)); } else { f.embers.emit(P::at(x, y).life(24.0).size(DEVOURER_BODY_SIZE * 1.2, DEVOURER_BODY_SIZE * 1.2).grow(2.4)
-                    .shape(k::RING).rgb([255, 200, 120], RIM).fade_in(0.01)); }
-            }
-            for _ in 0..if on_gpu { 0 } else { 3 } {
-                let s = DEVOURER_BODY_SIZE * (0.5 + 0.3 * k::rnd(rng));
-                f.smoke.emit(P::at(x + k::rnds(rng) * r * 0.5, y + k::rnds(rng) * r * 0.5).life(36.0).size(s, s).grow(0.8)
-                    .rot(k::rnd(rng) * 360.0, k::rnds(rng)).shape(k::SMOKE).rgb(SMOKE_C, [20, 5, 15]).alpha(0.7));
-            }
-            for _ in 0..if on_gpu { 0 } else { 2 } {
-                let a = k::rnd(rng) * tau;
-                f.embers.emit(P::at(x + a.cos() * r, y + a.sin() * r).vel(a.cos() * 10.0, a.sin() * 10.0).life(30.0)
-                    .size(170.0, 16.0).drag(0.95).shape(k::SPARK).align().rgb([255, 220, 140], RIM));
-            }
+        f.gpu.follow(c, (x, y), lunging && !frozen);
+        // The lunge sets off: a ring where it started.
+        if lunging && !frozen && !f.was_lunging {
+            k::trace("devourer lunge");
+            f.gpu.ring(c, (x, y));
         }
     } else {
         k::hide(c, "dfx_rim");
@@ -243,29 +212,17 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     f.was_lunging = lunging;
 
     // ── Bolts: black fire ──
-    let mut trailed = Vec::new();
+    f.trailed.clear();
     for (i, (bolt_name, glow)) in Fx::bolt_names().iter().enumerate() {
         let bolt = c.get_game_object(bolt_name).filter(|o| o.visible)
             .map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5, o.rotation));
         let Some((x, y, rot)) = bolt else { k::hide(c, glow); continue };
         let s = BOSS_BOLT_W * (3.2 + 0.3 * (t * 0.8 + i as f32).sin());
         k::put(c, glow, &k::img(k::HALO), (x, y), (s, s), 0.0, [255, 120, 50, 230]);
-        if on_gpu {
-            trailed.push(Trailed { key: i, at: (x, y), heading: rot });
-        } else if !frozen {
-            if f.t % 30 == 0 { k::trace("devourer bolt"); }
-            let back = (-(rot.to_radians().cos()), -(rot.to_radians().sin()));
-            let sm = BOSS_BOLT_W * (1.0 + 0.8 * k::rnd(rng));
-            f.smoke.emit(P::at(x + back.0 * BOSS_BOLT_W * 0.5, y + back.1 * BOSS_BOLT_W * 0.5)
-                .vel(back.0 * 2.0 + k::rnds(rng), back.1 * 2.0 + k::rnds(rng)).life(30.0).size(sm, sm).grow(1.2)
-                .rot(k::rnd(rng) * 360.0, k::rnds(rng) * 2.0).shape(k::SMOKE).rgb([90, 30, 40], [25, 8, 15]).alpha(0.75));
-            f.embers.emit(P::at(x + k::rnds(rng) * 30.0, y + k::rnds(rng) * 30.0)
-                .vel(back.0 * 5.0 + k::rnds(rng) * 3.0, back.1 * 5.0 + k::rnds(rng) * 3.0).life(22.0 + 10.0 * k::rnd(rng))
-                .size(26.0, 26.0).drag(0.96).shape(k::DOT).rgb(EMBER, RIM));
-        }
+        if !frozen && f.t % 30 == 0 { k::trace("devourer bolt"); }
+        f.trailed.push(Trailed { key: i, at: (x, y), heading: rot });
     }
-
-    if on_gpu { f.bolt_trails.track(c, &trailed); }
+    f.bolt_trails.track(c, &f.trailed);
 
     // ── The generators' tethers: dark-gold lightning ──
     let mut lines = Vec::new();
@@ -284,9 +241,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         f.bolts.draw(c, &lines);
     }
 
-    if !frozen { f.corona.step(); f.smoke.step(); f.embers.step(); }
     f.rng = *rng;
-    f.corona.draw(c); f.smoke.draw(c); f.embers.draw(c);
 }
 
 impl Fx {
@@ -296,8 +251,8 @@ impl Fx {
         NAMES.get_or_init(|| (0..BOSS_BOLT_POOL_SIZE).map(|i| (format!("boss_bolt_{i}"), format!("dfx_bolt_glow_{i}"))).collect())
     }
 
-    /// Each bolt's black-fire smoke and embers on the GPU, as the pools released them: one smoke
-    /// puff and one ember a tick, thrown back from the bolt.
+    /// Each bolt's black-fire smoke and embers: one smoke puff and one ember a tick, thrown back
+    /// from the bolt.
     fn bolt_trails() -> Trails {
         // Back at 2 px a tick, give or take 1 on each axis; 1-1.8 bolt widths, growing 120%.
         let smoke = Spray::new(k::SMOKE).stream(1.0).life((30.0, 30.0)).launch((1.4, 2.6), 180.0, 53.0)

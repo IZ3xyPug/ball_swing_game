@@ -1,8 +1,10 @@
-//! GPU twins of the bosses' CPU particle pools (render audit G9).
+//! Boss particles on GPU emitters (render audit G9).
 //!
 //! An `fx_kit::Pool` particle is a game object: a draw item and a physics body, its picture set
 //! every tick. A `Spray` is one engine emitter (`Canvas::play_particles`): the GPU places every
-//! particle from its age, so nothing is simulated, set or uploaded per particle.
+//! particle from its age, so nothing is simulated, set or uploaded per particle. A boss moves to
+//! sprays only where its tick plus render measure cheaper than its pools: so far the Sun
+//! Devourer (the Colossus, Serpent, Titan and Conductor measured no cheaper, 2026-12-15).
 //!
 //! Emitters hang off an `Anchor`, an imageless object on the pool's layer, so they are drawn at
 //! that layer's depth as the pool's quads were. Every spray trails (`ParticleMotion::follow` 0):
@@ -19,7 +21,6 @@ use quartz::{CollisionMode, GameObject, Target};
 use super::fx_kit::{self as kit, Img};
 use crate::constants::TICKS_PER_SECOND;
 use crate::graphics::Quality;
-use crate::look_options::LookOptions;
 
 /// An imageless object that emitters hang off: their place, and their depth in the draw.
 pub struct Anchor {
@@ -47,14 +48,6 @@ impl Anchor {
             anchor.size = (reach, reach);
             anchor.position = (at.0 - reach * 0.5, at.1 - reach * 0.5);
             anchor.momentum = (0.0, 0.0);
-        }
-    }
-
-    /// Turn the anchor to `degrees`: a `Line` or `Box` area is laid along it as drawn, so
-    /// particles released along a turning bar stay on the bar.
-    pub fn turn(&self, canvas: &mut quartz::Canvas, degrees: f32) {
-        if let Some(anchor) = canvas.get_game_object_mut(&self.name) {
-            anchor.rotation = degrees;
         }
     }
 
@@ -119,14 +112,6 @@ impl Spray {
         self
     }
 
-    /// `count` particles at once (at least one on any setting).
-    #[must_use]
-    pub fn burst(mut self, count: u32) -> Self {
-        let kept = (count as f32 * Self::kept_share()).round().max(1.0);
-        self.emitter.emission = Emission::Burst { count: kept as u32, every: None };
-        self
-    }
-
     #[must_use]
     pub fn life(mut self, ticks: (f32, f32)) -> Self {
         self.emitter.lifetime = (ticks.0 / TICKS_PER_SECOND, ticks.1 / TICKS_PER_SECOND);
@@ -137,20 +122,6 @@ impl Spray {
     #[must_use]
     pub fn within(mut self, radius: f32) -> Self {
         self.emitter.area = EmitArea::Circle { radius };
-        self
-    }
-
-    /// Released anywhere within a box `width` x `height` round the emitter's point.
-    #[must_use]
-    pub fn within_box(mut self, width: f32, height: f32) -> Self {
-        self.emitter.area = EmitArea::Box { width, height };
-        self
-    }
-
-    /// Released anywhere along a bar `length` long, laid along its anchor's turn.
-    #[must_use]
-    pub fn along(mut self, length: f32) -> Self {
-        self.emitter.area = EmitArea::Line { length };
         self
     }
 
@@ -229,11 +200,6 @@ impl Spray {
         canvas.set_particles_image(name, self.image.clone());
     }
 
-    /// Whether boss particles run on the GPU this run (`LookOptions::gpu_bursts`).
-    pub fn is_on() -> bool {
-        LookOptions::current().gpu_bursts
-    }
-
     /// The share of particles `graphics::keep_particle` keeps at the current setting.
     fn kept_share() -> f32 {
         match crate::graphics::quality() {
@@ -249,16 +215,6 @@ impl Spray {
         kit::cached(&TURNED, || image::imageops::rotate90(kit::img(kit::FLAME).as_ref()))
     }
 
-    /// `image` resized to `width` x `height` in the middle of a clear square: a square
-    /// particle draws a picture that is not square without squashing it.
-    pub fn boxed(image: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
-        let side = width.max(height);
-        let fitted = image::imageops::resize(image, width.max(1), height.max(1), image::imageops::FilterType::Triangle);
-        let mut square = image::RgbaImage::new(side, side);
-        image::imageops::overlay(&mut square, &fitted, i64::from((side - width) / 2), i64::from((side - height) / 2));
-        square
-    }
-
     /// Release points spaced round a circle: `(offset, outward degrees)` for each of `count`.
     pub fn round(radius: f32, count: usize) -> Vec<((f32, f32), f32)> {
         (0..count)
@@ -268,50 +224,6 @@ impl Spray {
                 ((cos * radius, sin * radius), degrees)
             })
             .collect()
-    }
-}
-
-/// Bursts left where they are released (a slam, a splash, a ring): a few anchors used in turn,
-/// each set down at its burst and holding that burst's emitters until the slot comes round.
-pub struct Bursts {
-    slots: Vec<BurstSlot>,
-    next: usize,
-}
-
-struct BurstSlot {
-    anchor: Anchor,
-    names: Vec<String>,
-}
-
-impl Bursts {
-    /// Bursts alive at once; the seventh replaces the first, long gone at the bosses' pace.
-    const SLOTS: usize = 6;
-
-    pub fn new(prefix: &str, layer: i32) -> Self {
-        let slots = (0..Self::SLOTS)
-            .map(|slot| BurstSlot { anchor: Anchor::new(format!("{prefix}_at_{slot}"), layer), names: Vec::new() })
-            .collect();
-        Self { slots, next: 0 }
-    }
-
-    /// Release `sprays` together at `at`; `reach` is how far across they spread.
-    pub fn fire(&mut self, canvas: &mut quartz::Canvas, at: (f32, f32), reach: f32, sprays: &[Spray]) {
-        let Some(slot) = self.slots.get_mut(self.next) else { return };
-        self.next = (self.next + 1) % Self::SLOTS;
-        slot.anchor.place(canvas, at, reach);
-        while slot.names.len() < sprays.len() {
-            slot.names.push(format!("{}_{}", slot.anchor.name, slot.names.len()));
-        }
-        for (spray, name) in sprays.iter().zip(&slot.names) {
-            spray.play(canvas, name, &slot.anchor, (0.0, 0.0));
-        }
-    }
-
-    pub fn clear(&mut self, canvas: &mut quartz::Canvas) {
-        for slot in &self.slots {
-            slot.names.iter().for_each(|name| canvas.remove_particles(name));
-            slot.anchor.hide(canvas);
-        }
     }
 }
 
