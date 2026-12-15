@@ -296,15 +296,15 @@ impl OxygenGauge {
             label.visible = visible;
             label.position = origin;
         }
-        let Some(bar) = canvas.get_game_object_mut(Self::FILL) else { return };
+        let Some(fill_quad) = canvas.get_game_object_mut(Self::FILL) else { return };
         let fill = fill.unwrap_or(0.0).clamp(0.0, 1.0);
         let inner = (OXYGEN_BAR_W - 2.0 * Self::BORDER, OXYGEN_BAR_H - 2.0 * Self::BORDER);
         let filled_w = (inner.0 * fill).floor();
-        bar.visible = visible && filled_w >= 1.0;
-        bar.position = (origin.0 + Self::BORDER, origin.1 + Self::BORDER);
-        bar.size = (filled_w.max(1.0), inner.1);
+        fill_quad.visible = visible && filled_w >= 1.0;
+        fill_quad.position = (origin.0 + Self::BORDER, origin.1 + Self::BORDER);
+        fill_quad.size = (filled_w.max(1.0), inner.1);
         let [r, g, b, a] = Self::colour(fill);
-        bar.set_image(Image { color: Some(Color(r, g, b, a)), ..HudPictures::rect(quartz::white_pixel(), bar.size) });
+        fill_quad.set_image(Image { color: Some(Color(r, g, b, a)), ..HudPictures::rect(quartz::white_pixel(), fill_quad.size) });
     }
 
     fn frame_kind() -> FrameKind {

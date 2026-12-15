@@ -161,8 +161,8 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.position = y_origin;
     }
     if dirty_py {
-        let y_int = display_py.round().clamp(-999_999.0, 999_999.0) as i32;
-        Readout::Y_METER.show(c, &format!("{y_int:+}"), y_origin);
+        let y_shown = display_py.round().clamp(-999_999.0, 999_999.0) as i32;
+        Readout::Y_METER.show(c, &format!("{y_shown:+}"), y_origin);
     }
 
     // X meter
@@ -172,8 +172,8 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.position = x_origin;
     }
     if dirty_px {
-        let x_int = px.round().clamp(-9_999_999.0, 9_999_999.0) as i32;
-        Readout::X_METER.show(c, &format!("{x_int:+}"), x_origin);
+        let x_shown = px.round().clamp(-9_999_999.0, 9_999_999.0) as i32;
+        Readout::X_METER.show(c, &format!("{x_shown:+}"), x_origin);
     }
 
     // Timer HUD bars removed — abilities are indicated by the icons near the scoreboard.

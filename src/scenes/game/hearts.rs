@@ -418,10 +418,10 @@ fn place_checkpoint_hook(c: &mut Canvas, st: &Arc<Mutex<State>>, cx: f32, cy: f3
 /// per-tick repaint was 38% of the game's own tick).
 pub(crate) fn hearts_hud_update(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let (hearts, max) = {
-        let mut s = st.lock().unwrap();
-        let shown = (s.hearts.max(0), s.max_hearts.max(1));
-        if s.hud_last_hearts == shown { return; }
-        s.hud_last_hearts = shown;
+        let mut state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shown = (state.hearts.max(0), state.max_hearts.max(1));
+        if state.hud_last_hearts == shown { return; }
+        state.hud_last_hearts = shown;
         shown
     };
     c.set_var("hearts", Value::I32(hearts));
