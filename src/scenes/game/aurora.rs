@@ -173,8 +173,8 @@ pub fn tick_aurora(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut AuroraTick) {
         obj.rotation = if flipped { 180.0 } else { 0.0 };
         obj.visible = true;
     }
-    c.attach_effect(ID,
-        Effect::Aurora { intensity: AURORA_INTENSITY * strength, aspect: (bottom - top) / layer_w, time: t.time, scroll: t.scroll / layer_w },
+    crate::graphics::Quality::attach_soft_effect(c, ID,
+        &Effect::Aurora { intensity: AURORA_INTENSITY * strength, aspect: (bottom - top) / layer_w, time: t.time, scroll: t.scroll / layer_w },
         EffectColor::WHITE, (qw, qh));
 }
 

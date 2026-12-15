@@ -69,13 +69,13 @@ pub fn tick_vortex_fx(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             && timers.iter().any(|(tid, _, on)| tid == &id && *on);
         match c.get_game_object(&id).filter(|o| o.visible && active).map(|o| o.size) {
             // Each its own phase, so neighbours do not turn in step.
-            Some(size) => { c.attach_effect(&id, Effect::Portal { style: 1, time: secs + i as f32 * 3.7, intensity: 1.0 }, EffectColor::WHITE, size); }
+            Some(size) => { crate::graphics::Quality::attach_soft_effect(c, &id, &Effect::Portal { style: 1, time: secs + i as f32 * 3.7, intensity: 1.0 }, EffectColor::WHITE, size); }
             None => c.clear_effect(&id),
         }
     }
     const MARKER: &str = "boss_threshold_marker";
     match c.get_game_object(MARKER).filter(|o| o.visible).map(|o| o.size) {
-        Some(size) => { c.attach_effect(MARKER, Effect::Portal { style: 0, time: secs, intensity: 1.0 }, EffectColor::WHITE, size); }
+        Some(size) => { crate::graphics::Quality::attach_soft_effect(c, MARKER, &Effect::Portal { style: 0, time: secs, intensity: 1.0 }, EffectColor::WHITE, size); }
         None => c.clear_effect(MARKER),
     }
 }

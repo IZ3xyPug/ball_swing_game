@@ -482,10 +482,11 @@ fn draw_flare_overlay(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             o.size = (w, h);
             o.visible = true;
         }
-        c.attach_effect(
+        crate::graphics::Quality::attach_soft_effect(
+            c,
             "flare_wall",
             // Its own clock (seconds into the flare), never the global one.
-            Effect::SolarFront { intensity: 1.0, aspect: h / w, time: (FLARE_ACTIVE_TICKS - active_left) as f32 / 60.0 },
+            &Effect::SolarFront { intensity: 1.0, aspect: h / w, time: (FLARE_ACTIVE_TICKS - active_left) as f32 / 60.0 },
             EffectColor::srgb(1.0, 0.55, 0.16),
             (w, h),
         );

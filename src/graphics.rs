@@ -10,7 +10,8 @@
 //! The default is MEDIUM on a phone (an app, or a web page driven by touch)
 //! and HIGH on a desktop. The choice also sets the engine's own quality
 //! (`Quality::engine`): post off and lights capped on LOW, effects at half
-//! resolution on MEDIUM and LOW.
+//! resolution on MEDIUM and LOW. The soft built-in effects are at half
+//! resolution on HIGH too (`Quality::attach_soft_effect`).
 
 use quartz::*;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -31,6 +32,21 @@ impl Quality {
     pub fn default_for_platform() -> Self {
         let phone = cfg!(target_os = "ios") || crate::constants::mobile_controls_enabled();
         if phone { Quality::Medium } else { Quality::High }
+    }
+
+    /// Most resolution the soft built-in effects (Aurora, Portal and the black holes, BeatField,
+    /// SolarFront) are drawn at, on every quality, HIGH too (user, 12-14). The engine halves
+    /// them itself on MEDIUM and LOW only, so each sprite asks for it.
+    pub const SOFT_EFFECT_SCALE: f32 = 0.5;
+
+    /// Attach a soft built-in effect to object `id` at `SOFT_EFFECT_SCALE`, as
+    /// `Canvas::attach_effect` would at full resolution. False when there is no such object.
+    pub fn attach_soft_effect(canvas: &mut Canvas, id: &str, effect: &Effect, color: EffectColor, size: (f32, f32)) -> bool {
+        let Some(body) = canvas.get_game_object_mut(id) else { return false };
+        let mut sprite = effect.sprite(color);
+        sprite.resolution_scale = Self::SOFT_EFFECT_SCALE;
+        body.set_mega_fx(sprite, size);
+        true
     }
 
     /// The engine quality this game quality stands for.

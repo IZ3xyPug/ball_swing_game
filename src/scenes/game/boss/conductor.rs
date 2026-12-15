@@ -1438,8 +1438,8 @@ fn draw_conductor(c: &mut Canvas, st: &Arc<Mutex<State>>, core: (f32, f32)) {
             o.position = (fx, fy);
             o.visible = true;
         }
-        c.attach_effect(
-            "conductor_field_top", Effect::BeatField { pulse: strength, edge: ScreenEdge::All },
+        crate::graphics::Quality::attach_soft_effect(
+            c, "conductor_field_top", &Effect::BeatField { pulse: strength, edge: ScreenEdge::All },
             crate::scenes::game::fx::lin(rgb), (fw, fh));
         for name in ["conductor_field_bot", "conductor_field_left",
                      "conductor_field_right"] {
