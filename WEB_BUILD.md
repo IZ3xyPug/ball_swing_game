@@ -131,3 +131,79 @@ and then panics at run time in the browser, so a native build and the tests cann
 - **The whole game is one wasm.** Its art and music download before Play. Moving the music
   (the biggest part) to the engine's late pack would need the game to read it through the
   engine's project files instead of `include_bytes!`.
+
+## Effects and visuals sit where the physics step left things (every platform)
+
+A phone makes this obvious: a slow frame runs several ticks, and a visual placed from the wrong
+data trails or leads the ball. Fixed on 2026-12-15 (ee2a556 and around it) after the rope missed
+the ball by up to 81 px and the air shield, the MYSTIC strands, Omni's aim line and the ability
+burst ring drifted. **Agents working on this game: read this section before adding or changing
+any effect, attachment, line, ring, beam, tether or marker that follows something that moves.**
+
+### Order of one tick (quartz `canvas/events.rs` `on_event`)
+1. The game's `on_update` callbacks and custom events (`do_grab` / `do_release`).
+2. `update_objects`, then the plugins' `on_update`.
+3. The crystalline step: equal substeps, collisions, then the plugins' `on_post_solve`; emitters
+   re-read their objects; particles step.
+4. The plugins' `on_post_update` (the terrain plugin pushes bodies out of pads here).
+5. Followers, the camera step, lighting, particle visuals, then layout and render.
+
+A slow frame does not stretch one tick: it runs N whole ticks. Hitstop runs none of the motion.
+
+### Rules
+- **Never place a visual that follows a moving body from `State` (`s.px`, `s.vx`, ...) or from
+  the body's object inside a tick callback (`on_update`, `tick_*`).** Those are the positions
+  from BEFORE the step. The drawn body is wherever the step left it.
+- **No look-ahead guesses.** `pos + velocity * 1 frame` (the old `VEL_LOOK` in the rope) is
+  right only when the step moves exactly one frame of momentum. It is wrong on catch-up frames,
+  substeps, collisions, the rope constraint, pad push-outs and hitstop.
+- **First choice: let the engine carry it.** `attach_emitter_to`, `attach_light`, `attach_effect`
+  and child objects are placed by the engine from the final positions: the player trail, lights,
+  the buff aura and shelter domes already do this.
+- **Placed by hand: do it in the `PostStep` plugin** (`src/scenes/game/post_step.rs`), installed
+  on every run after the terrain plugin. Read the body's object there (`position`, `size`,
+  `momentum`), never `State`.
+  - `on_post_solve`: anything particles are emitted from this frame (MYSTIC's strand guides),
+    because emitters re-read their objects right after it.
+  - `on_post_update`: everything else drawn at a body (the rope, air shield, aim line, magnet ring).
+- **Screen-space marks of world things** (off-screen arrows, pops, flashes, anything converted
+  world -> screen) need the camera of THIS frame. The engine is gaining a hook that runs after the
+  camera step, before layout and render (see `../ENGINE_CHANGES.md`, newest entries, for its
+  exact name). Place them there, not from last frame's camera.
+- **Both ends of a link are final.** A rope, tether or beam reads both of its ends after the
+  step: a drifting node, a moving boss part or a Serpent segment moves during the step too.
+- **A picture is cropped to its quad, not shrunk.** One big shared picture drawn on a smaller
+  quad shows its cropped middle, so faded tips are lost and the solid part runs to the quad's
+  ends (this made the rope stick out past the ball and the node). Build the picture at the
+  drawn size (cached per size bucket) or use a repeating strip effect.
+
+### How to check
+- `HEADLESS_ROPE_GAUGE=1 ./target/release/headless --frames 1800` prints how far the rope's axis
+  misses the ball and the node centre (worst and mean); it must be 0.
+- `HEADLESS_CATCHUP=<every>:<ticks>` (e.g. `20:3`) runs a catch-up frame of several ticks every
+  N frames, like a phone's lag frame. Check every new follower with it.
+- Two headless runs of one binary diverge after about frame 150, so compare statistics, not
+  frame N against frame N.
+
+### Record it in your cortex
+So your agents stop repeating this on this game, add the trap once on your machine (from the
+workspace root; `.cortex/cortex.ps1` on Windows takes the same arguments):
+
+```bash
+./.cortex/cortex.sh -- anti-pattern add \
+  --description "Effects placed from pre-step positions misalign: Ball Swing visuals that follow a moving body were set in tick callbacks from State or a one-frame velocity guess, so they trail or lead the drawn body on catch-up frames, substeps, collisions and hitstop" \
+  --wrong "In on_update / tick_*: place the rope, shield, ring, beam, tether or emitter guide from s.px/s.vx or the object's position, or project pos + velocity * 1 frame (VEL_LOOK); convert world -> screen with last frame's camera" \
+  --correct "Attach to the object (attach_emitter_to / attach_light / attach_effect) so the engine places it, or place it in the PostStep plugin (src/scenes/game/post_step.rs): on_post_solve for emitter sources, on_post_update for the rest, reading the body's final object position; screen marks in the engine's after-camera hook. Prove with HEADLESS_ROPE_GAUGE=1 and HEADLESS_CATCHUP=20:3" \
+  --tags "ball_swing, crystalline, physics step, post step, final positions, effects, attachments, rope, tether, VEL_LOOK, lag frame, catch-up, camera, misaligned"
+
+./.cortex/cortex.sh -- anti-pattern add \
+  --description "A big shared picture on a smaller quad sticks out past its ends: the engine crops a picture to its quad instead of shrinking it, so faded tips are cut off" \
+  --wrong "Build one picture at the longest size and let a smaller quad shrink it (Ball Swing ed8569b, the classic rope's GIF frames)" \
+  --correct "Build the picture at the drawn size, cached per size bucket, or draw a repeating strip effect; check a long and a short instance in a headless still before claiming the same look" \
+  --tags "ball_swing, picture, quad, crop, shrink, set_image, rope, shared texture"
+```
+
+Or paste the same as `[CORTEX-AP: ...]` markers in a chat with an agent; the capture hook commits
+them. If your store already holds a note that says otherwise (for example that a velocity
+look-ahead is the fix for a rope lagging the ball), retire it with
+`cortex anti-pattern supersede <old-id> --by <new-id>`.
