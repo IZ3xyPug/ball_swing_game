@@ -418,7 +418,7 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if c.get_i32("ab_count_shown") != shown || c.get_var("ab_count_shown").is_none() {
             c.set_var("ab_count_shown", shown);
             let text = if shown < 0 { String::new() } else { format!("x{shown}") };
-            let s = c.virtual_scale();
+            let s = c.base_scale();
             if let Some(o) = c.get_game_object_mut(COUNT) {
                 o.set_drawable(Box::new(crate::objects::ui_text_spec(&text, &font, 40.0 * s, Color(255, 255, 255, 240), 110.0 * s)));
             }
@@ -504,7 +504,7 @@ impl AbilityTouch {
         let Some(font) = crate::scenes::game::helpers::ui_font() else { return };
         canvas.set_var("ab_hint_kind", kind);
         let words = if kind == AB_OMNI { "DRAG ON THE LEFT SIDE TO AIM, LET GO TO BOOST" } else { "TAP THE LEFT SIDE TO USE" };
-        let scale = canvas.virtual_scale();
+        let scale = canvas.base_scale();
         if let Some(o) = canvas.get_game_object_mut(HINT) {
             o.set_drawable(Box::new(crate::objects::ui_text_left_spec(words, &font, Self::HINT_PX * scale, Color(235, 225, 255, 235), 1200.0 * scale)));
         }
