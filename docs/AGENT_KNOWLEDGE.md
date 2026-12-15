@@ -84,6 +84,11 @@ the same inputs hash identically, which makes A/B tests possible.
 - `HEADLESS_SHOP=<dir>`: screenshots of the shop screens;
   with `HEADLESS_SHOP_SEQ=<style>` it films that rope style's preview instead.
 - `QUARTZ_COUNT_ITEMS=1`: draw-item counts every 300 frames.
+- `HEADLESS_ROPE_GAUGE=1`: how far the drawn rope misses the drawn ball and node
+  each frame (`rope-gauge:` lines, a summary at the end).
+  `HEADLESS_CATCHUP=<every>:<ticks>`: a slow frame of several ticks, as after a lag frame.
+- Runs are no longer bit-for-bit repeatable (checked 2026-12-15: two runs of one
+  binary part by frame ~150), so compare statistics, not frame N against frame N.
 - `BSG_TOUCH=1`: the touch scheme on a computer (a mouse is one finger), and in
   the headless driver. With `HEADLESS_MENU=<dir> HEADLESS_SCENE=game`,
   `HEADLESS_TOUCHES=<tick>:<finger>:<s|m|e>:<x>,<y>;...` puts fingers on the
@@ -546,6 +551,23 @@ To SEE an effect before it reaches a device:
   during the tick. Fix: keep effects in world units; the engine resolves them.
 - **The flare wash hid the shelter domes.** The wash was drawn above gameplay.
   Fix: a mood wash goes just above the backdrop (layer 1).
+- **The rope, air shield or MYSTIC strands miss the ball at speed.** Every
+  `on_update` callback runs BEFORE the crystalline step moves the cat (equal
+  substeps, collisions, then the terrain plugin's push-out), so a visual placed
+  there from `State` or the cat's object is a step behind the drawn ball (none
+  in hitstop, where nothing moves). A velocity look-ahead (the old `VEL_LOOK`)
+  guesses wrong. Fix: lay anything drawn at a moving body in
+  `scenes/game/post_step.rs` (`PostStep`, a plugin): `on_post_update` for
+  quads, `on_post_solve` for an emitter's guide (the engine spawns particles
+  from it before `on_post_update`). Attach to the object instead where the
+  engine can (`attach_effect`, `attach_emitter_to`, `attach_light`). Check with
+  `HEADLESS_ROPE_GAUGE=1` (and `HEADLESS_CATCHUP=20:3`).
+- **The shop's TRAILS preview shows a bare ball.** Particles live in the
+  crystalline world, which only a run created, so before the first run the
+  preview's emitters went nowhere; a run also replaces it, dropping emitters
+  added before. Fix: the preview enables crystalline if missing and re-adds its
+  emitters when `has_emitter` says they are gone. Headless shop captures
+  preload the game scene and hide this: add `HEADLESS_NO_PRELOAD=1`.
 
 ### Android
 - **The whole game freezes on any sound.** Each sound opened an audio device and
