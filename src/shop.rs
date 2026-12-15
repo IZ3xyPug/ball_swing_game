@@ -2184,8 +2184,11 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
     let earth_card = crate::sky::PLANET0;
     let mut cards: Vec<(bool, Box<dyn FnOnce() + Send>)> = vec![(false, Box::new(|| { let _ = crate::sky::base_nebula(); }))];
     cards.extend((0..crate::sky::ITEMS).filter(|&i| i != earth_card).map(|i| (false, Box::new(move || { let _ = sky_card(i); }) as Box<dyn FnOnce() + Send>)));
-    cards.extend([6, 4, 5].into_iter().map(|cat| (false, Box::new(move || { get_item_card_cache(cat); }) as Box<dyn FnOnce() + Send>)));
+    cards.extend([4, 5].into_iter().map(|cat| (false, Box::new(move || { get_item_card_cache(cat); }) as Box<dyn FnOnce() + Send>)));
+    // The SKY list holds Earth's card too, so it waits with it: ahead of it, it built every sky
+    // whole in one web frame (225 ms).
     cards.push((true, Box::new(move || { let _ = sky_card(earth_card); })));
+    cards.push((true, Box::new(|| { get_item_card_cache(6); })));
     let sky_built = crate::scenes::game::build_scene::SkyPictures::are_built;
     WebSteps::run_each_after("shop_cards", cards, sky_built);
     WebSteps::run_each("shop_skies", (0..crate::sky::THEMES.len()).map(|t| Box::new(move || { let _ = sky_preview_img(t); }) as Box<dyn FnOnce() + Send>).collect());

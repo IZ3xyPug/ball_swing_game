@@ -46,6 +46,13 @@ fn compute_bg_images() -> BgImages {
 }
 
 fn compute_bg_images_inner() -> BgImages {
+    // Asked for while the web's stepped build is under way: it is finished from where it stands,
+    // not started again (started again, it held one web frame for 225 ms).
+    if let Some(mut partial) = BgImagesBuild::stepped().take() {
+        while partial.add_next_piece(&crate::web_steps::StepDeadline::never()) {}
+        log::info!("[sky] the stepped sky build was joined and finished at once");
+        return partial.finish();
+    }
     let mut build = BgImagesBuild::new();
     build.ground = Some(build.ground_picture());
     // Earth is the original photo, tinted to the background colour.
@@ -95,13 +102,19 @@ impl BgImagesBuild {
             return;
         }
         crate::web_steps::WebSteps::run("build_scene_warm", || {
-            let mut build = Some(Self::new());
-            move || {
-                let Some(current) = build.as_mut().filter(|_| BG_IMAGES.get().is_none()) else { return true };
-                if current.add_next_piece() {
+            *Self::stepped() = Some(Self::new());
+            || {
+                if BG_IMAGES.get().is_some() {
+                    return true;
+                }
+                let mut stepped = Self::stepped();
+                let Some(current) = stepped.as_mut() else { return true };
+                if current.add_next_piece(&crate::web_steps::WebSteps::deadline()) {
                     return false;
                 }
-                if let Some(done) = build.take() {
+                let done = stepped.take();
+                drop(stepped);
+                if let Some(done) = done {
                     let _ = BG_IMAGES.set(done.finish());
                 }
                 true
@@ -109,14 +122,20 @@ impl BgImagesBuild {
         });
     }
 
+    /// The web's build between its steps, where any caller that cannot wait finishes it.
+    fn stepped() -> std::sync::MutexGuard<'static, Option<BgImagesBuild>> {
+        static STEPPED: std::sync::Mutex<Option<BgImagesBuild>> = std::sync::Mutex::new(None);
+        STEPPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Builds the next piece, or the next rows of one; false once every piece is in.
-    fn add_next_piece(&mut self) -> bool {
+    fn add_next_piece(&mut self, deadline: &crate::web_steps::StepDeadline) -> bool {
         if self.ground.is_none() {
             self.ground = Some(self.ground_picture());
             return true;
         }
         let Some(mut writing) = self.writing.take().or_else(|| self.next_picture().map(SkyRows::new)) else { return false };
-        if writing.write(&self.starfield, self.ground.as_ref(), &crate::web_steps::WebSteps::deadline()) {
+        if writing.write(&self.starfield, self.ground.as_ref(), deadline) {
             self.keep(writing);
         } else {
             self.writing = Some(writing);
