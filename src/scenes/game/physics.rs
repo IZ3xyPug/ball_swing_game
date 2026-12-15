@@ -87,41 +87,28 @@ fn rope_fx_image(
     out
 }
 
-/// The classic rope's GIF frames, one shared picture per (frame, colour) at the longest rope's
-/// length, which the quad shrinks to the rope's own: nothing new to upload as the length changes.
-struct RopeFrames;
-
-impl RopeFrames {
-    fn shared(frame_idx: usize, colour_idx: u8, rgb: (u8, u8, u8)) -> Arc<image::RgbaImage> {
-        type Key = (usize, u8, u8, u8, u8);
-        static SHARED: OnceLock<Mutex<HashMap<Key, Arc<image::RgbaImage>>>> = OnceLock::new();
-        let idx = frame_idx % rope_fx_frames().len().max(1);
-        let key = (idx, colour_idx, rgb.0, rgb.1, rgb.2);
-        let mut shared = SHARED.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        shared.entry(key).or_insert_with(|| {
-            let (beam_px, longest_px) = Self::picture_size();
-            rope_fx_image(idx, longest_px, beam_px, colour_idx, rgb)
-        }).clone()
-    }
-
-    /// The beam's width and the longest drawn rope, in pixels, as `prewarm_rope_fx_cache` covers.
-    fn picture_size() -> (u32, u32) {
-        let longest = ROPE_LEN_MAX + ROPE_PLAYER_PAD + ROPE_HOOK_PAD + ROPE_HOOK_PAD_MAX_BONUS + MOMENTUM_CAP;
-        (ROPE_THICKNESS.round().max(2.0) as u32, quantize_len_px(longest.ceil() as u32))
-    }
-}
-
 /// Spawn a background thread to pre-generate and cache all rope textures.
 /// Uses FilterType::Nearest so each texture takes <1ms even in debug builds,
 /// completing the full cache in well under a second before the player can grab.
 pub fn prewarm_rope_fx_cache(color_idx: usize) {
+    let beam_px = ROPE_THICKNESS.round().max(2.0) as u32;
     let n_frames = rope_fx_frames().len();
+    const VEL_LOOK: f32 = 1.0;
+    let min_draw = (ROPE_LEN_MIN + ROPE_PLAYER_PAD).max(1.0);
+    let max_draw = ROPE_LEN_MAX + ROPE_PLAYER_PAD + MOMENTUM_CAP * VEL_LOOK;
+    let min_q = quantize_len_px(min_draw as u32 - ROPE_LEN_QUANTUM_PX);
+    let max_q = quantize_len_px(max_draw as u32 + ROPE_LEN_QUANTUM_PX);
+    let step  = ROPE_LEN_QUANTUM_PX.max(1);
     quartz::background::Background::run("physics_warm", move || {
-        // Only the colour actually equipped.
-        let rgb = SHOP_ROPE_COLORS[color_idx.min(SHOP_ROPE_COLORS.len() - 1)];
-        let colour_idx = u8::try_from(color_idx).unwrap_or(u8::MAX);
-        for frame_idx in 0..n_frames {
-            RopeFrames::shared(frame_idx, colour_idx, rgb);
+        let mut len = min_q;
+        while len <= max_q {
+            // Only the colour actually equipped: warming all of them overran
+            // the cache's 800-entry cap, which then cleared itself mid-warm.
+            let (rr, rg, rb) = SHOP_ROPE_COLORS[color_idx.min(SHOP_ROPE_COLORS.len() - 1)];
+            for frame_idx in 0..n_frames {
+                rope_fx_image(frame_idx, len, beam_px, color_idx as u8, (rr, rg, rb));
+            }
+            len += step;
         }
     });
 }
@@ -228,6 +215,8 @@ pub fn tick_rope_constraint(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let rope_mid_y = (start_y + end_y) * 0.5;
 
     let rope_beam = ROPE_THICKNESS.max(2.0);
+    let rope_beam_px = rope_beam.round().max(2.0) as u32;
+    let rope_len_px = rope_draw_len.round().max(1.0) as u32;
     let frame_idx = ((rope_tick as usize) / 2) % rope_fx_frames().len().max(1);
     let (rope_sel_idx, rope_rgb) = {
         let idx = match c.get_var("player_rope_selected") {
@@ -246,7 +235,7 @@ pub fn tick_rope_constraint(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if style_idx == 0 {
         // The classic energy rope: its own GIF, stretched end to end.
         c.clear_effect("rope");
-        let rope_img = RopeFrames::shared(frame_idx, rope_sel_idx, rope_rgb);
+        let rope_img = rope_fx_image(frame_idx, rope_len_px, rope_beam_px, rope_sel_idx, rope_rgb);
         if let Some(rope_obj) = c.get_game_object_mut("rope") {
             rope_obj.size = (rope_beam, rope_draw_len);
             rope_obj.position = (rope_mid_x - rope_beam * 0.5, rope_mid_y - rope_draw_len * 0.5);
