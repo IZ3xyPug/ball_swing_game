@@ -514,9 +514,11 @@ fn set_overlay(c: &mut Canvas, alpha: f32, tint: (u8, u8, u8)) {
             // screen, and a screen-sized wash left those bands untinted.
             obj.size = (VW * 2.0, VH * 2.0);
             obj.position = (-VW * 0.5, -VH * 0.5);
-            let mut img = crate::images::flare_overlay_img(tint.0, tint.1, tint.2, a);
-            img.shape = ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0);
-            obj.set_image(img);
+            // One shared picture per colour, faded by the tint's alpha: a new
+            // picture each tick was an upload each tick for 8 s of every flare.
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW * 2.0, VH * 2.0), 0.0),
+                image: crate::hud_pictures::HudPictures::solid([tint.0, tint.1, tint.2, 255]),
+                color: Some(Color(255, 255, 255, a)) });
         }
     }
 }

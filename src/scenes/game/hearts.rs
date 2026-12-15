@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::constants::*;
 use crate::state::*;
-use crate::images::*;
 use super::helpers::*;
 
 /// Per-frame hearts bookkeeping: save checkpoints on block boundaries and keep
@@ -414,19 +413,22 @@ fn place_checkpoint_hook(c: &mut Canvas, st: &Arc<Mutex<State>>, cx: f32, cy: f3
     }
 }
 
+/// Shows the hearts row; it is redrawn only when (hearts, max) changes, from
+/// a picture shared per pair, so steady play uploads nothing (audit G1: the
+/// per-tick repaint was 38% of the game's own tick).
 pub(crate) fn hearts_hud_update(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let (hearts, max) = {
-        let s = st.lock().unwrap();
-        (s.hearts.max(0), s.max_hearts.max(1))
+        let mut s = st.lock().unwrap();
+        let shown = (s.hearts.max(0), s.max_hearts.max(1));
+        if s.hud_last_hearts == shown { return; }
+        s.hud_last_hearts = shown;
+        shown
     };
     c.set_var("hearts", Value::I32(hearts));
     if let Some(obj) = c.get_game_object_mut("hearts_hud") {
         let total_w = HEART_W * max as f32 + HEART_GAP * (max as f32 - 1.0);
-        obj.set_image(Image { recolor: None,
-            shape: ShapeType::Rectangle(0.0, (total_w, HEART_H), 0.0),
-            image: hearts_img(hearts as u32, max as u32).into(),
-            color: None,
-        });
+        obj.set_image(crate::hud_pictures::HudPictures::rect(
+            crate::hud_pictures::HudPictures::hearts(hearts as u32, max as u32), (total_w, HEART_H)));
         obj.size = (total_w, HEART_H);
         obj.visible = true;
         obj.update_image_shape();

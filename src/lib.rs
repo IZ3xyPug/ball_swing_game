@@ -6,6 +6,7 @@ mod constants;
 mod audio_state;
 mod images;
 mod hud;
+mod hud_pictures;
 mod poisson;
 pub mod state;
 mod achievements;

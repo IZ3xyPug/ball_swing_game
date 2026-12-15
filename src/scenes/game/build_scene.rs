@@ -1655,7 +1655,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 hud_last_dist_fill:    u32::MAX, hud_last_coins:        u32::MAX,
                 hud_last_py:           i32::MAX, hud_last_px:           i32::MAX,
                 hud_last_flip_timer:   u32::MAX, hud_last_zero_g_timer: u32::MAX,
-                hud_last_score_x2_timer: u32::MAX, hud_last_score:        u32::MAX,
+                hud_last_score_x2_timer: u32::MAX, hud_last_score:        u32::MAX, hud_last_hearts: (-1, -1),
                 hud_coin_fade_ticks:   u32::MAX, hud_coin_alpha:        0,
                 hud_last_coin_alpha:   0, hud_coin_base_img:     None,
 

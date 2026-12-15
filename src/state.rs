@@ -266,6 +266,8 @@ pub struct State {
     pub hud_last_zero_g_timer:  u32,
     pub hud_last_score_x2_timer: u32,
     pub hud_last_score:         u32,
+    /// (hearts, max) the hearts row last showed; (-1, -1) until the first draw.
+    pub hud_last_hearts:        (i32, i32),
     pub hud_coin_fade_ticks:    u32,
     pub hud_coin_alpha:         u8,
     pub hud_last_coin_alpha:    u8,

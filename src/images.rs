@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock, Mutex};
 use std::collections::HashMap;
 use crate::constants::*;
-use quartz::{AnimatedSprite, Image, ShapeType};
+use quartz::AnimatedSprite;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Primitives
@@ -987,7 +987,7 @@ fn draw_word(img: &mut image::RgbaImage, x: u32, y: u32, scale: u32, text: &str,
     }
 }
 
-fn draw_block_char(img: &mut image::RgbaImage, x: u32, y: u32, s: u32, ch: u8, c: [u8; 4]) {
+pub(crate) fn draw_block_char(img: &mut image::RgbaImage, x: u32, y: u32, s: u32, ch: u8, c: [u8; 4]) {
     let glyph: [u8; 25] = match ch {
         b'A' => [0,1,1,1,0, 1,0,0,0,1, 1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1],
         b'D' => [1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0],
@@ -1215,7 +1215,9 @@ pub fn black_hole_img_cached(radius: f32) -> Arc<image::RgbaImage> {
 }
 
 /// Oxygen bar image. `fill` is 0.0 (empty) to 1.0 (full).
-/// Color blends green → yellow → red as fill decreases.
+/// Color blends green → yellow → red as fill decreases. The game draws it as
+/// `hud_pictures::OxygenGauge`; this one picture is the reference its test matches.
+#[cfg(test)]
 pub fn oxygen_bar_img(fill: f32, w: u32, h: u32) -> image::RgbaImage {
     let fill = fill.clamp(0.0, 1.0);
     let mut img = image::RgbaImage::new(w, h);
@@ -1225,19 +1227,7 @@ pub fn oxygen_bar_img(fill: f32, w: u32, h: u32) -> image::RgbaImage {
     draw_rect(&mut img, 0, 0, 2, h, [180, 180, 200, 255]);
     draw_rect(&mut img, w.saturating_sub(2), 0, 2, h, [180, 180, 200, 255]);
 
-    let bar_color = if fill > 0.50 {
-        let t = (fill - 0.50) * 2.0; // 0..1 (1 = full green)
-        let r = (C_OXY_FULL.0 as f32 * t + C_OXY_MID.0 as f32 * (1.0 - t)) as u8;
-        let g = (C_OXY_FULL.1 as f32 * t + C_OXY_MID.1 as f32 * (1.0 - t)) as u8;
-        let b = (C_OXY_FULL.2 as f32 * t + C_OXY_MID.2 as f32 * (1.0 - t)) as u8;
-        [r, g, b, 255]
-    } else {
-        let t = fill * 2.0; // 0..1 (1 = yellow)
-        let r = (C_OXY_MID.0 as f32 * t + C_OXY_LOW.0 as f32 * (1.0 - t)) as u8;
-        let g = (C_OXY_MID.1 as f32 * t + C_OXY_LOW.1 as f32 * (1.0 - t)) as u8;
-        let b = (C_OXY_MID.2 as f32 * t + C_OXY_LOW.2 as f32 * (1.0 - t)) as u8;
-        [r, g, b, 255]
-    };
+    let bar_color = crate::hud_pictures::OxygenGauge::colour(fill);
 
     let inner_w = w.saturating_sub(4);
     let inner_h = h.saturating_sub(4);
@@ -1468,17 +1458,6 @@ pub fn shield_dome_img() -> Arc<image::RgbaImage> {
         Arc::new(img)
     })
     .clone()
-}
-
-/// Flat full-screen wash. Cached per colour because the flare re-tints it every
-/// frame as the telegraph ramps, and rebuilding a VW×VH buffer per frame would
-/// be absurd — the image is 1×1 and stretched by the rectangle shape.
-pub fn flare_overlay_img(r: u8, g: u8, b: u8, a: u8) -> Image {
-    Image { recolor: None,
-        shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0),
-        image: Arc::new(image::RgbaImage::from_pixel(1, 1, image::Rgba([r, g, b, a]))),
-        color: None,
-    }
 }
 
 // ── Serpent ──────────────────────────────────────────────────────────────────

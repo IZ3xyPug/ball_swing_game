@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use crate::achievements::*;
 use crate::constants::*;
 use crate::hud::*;
+use crate::hud_pictures::Readout;
 use crate::state::*;
 use crate::difficulty::ZONE_CYCLE_DISTANCE;
 
@@ -134,13 +135,15 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         obj.visible = coin_alpha > 0;
     }
 
-    // Score counter (top-right)
+    // Score counter (top-right). Each readout is a fixed frame plus shared
+    // glyph cells, so a moving value uploads nothing (audit G2).
+    let score_origin = (VW - 450.0, 40.0);
     if let Some(obj) = c.get_game_object_mut("score_counter") {
         obj.visible = true;
-        obj.position = (VW - 450.0, 40.0);
-        if dirty_score {
-            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 98.0), 0.0), image: score_counter_img(score).into(), color: None });
-        }
+        obj.position = score_origin;
+    }
+    if dirty_score {
+        Readout::SCORE.show(c, &format!("{:06}", score.min(999_999)), score_origin);
     }
 
     if let Some(obj) = c.get_game_object_mut("momentum_counter") {
@@ -152,21 +155,25 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 
     // Y meter
+    let y_origin = (30.0, 344.0);
     if let Some(obj) = c.get_game_object_mut("y_meter") {
         obj.visible = true;
-        obj.position = (30.0, 344.0);
-        if dirty_py {
-            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: y_counter_img(display_py).into(), color: None });
-        }
+        obj.position = y_origin;
+    }
+    if dirty_py {
+        let y_int = display_py.round().clamp(-999_999.0, 999_999.0) as i32;
+        Readout::Y_METER.show(c, &format!("{y_int:+}"), y_origin);
     }
 
     // X meter
+    let x_origin = (30.0, 442.0);
     if let Some(obj) = c.get_game_object_mut("x_meter") {
         obj.visible = true;
-        obj.position = (30.0, 442.0);
-        if dirty_px {
-            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (420.0, 86.0), 0.0), image: x_counter_img(px).into(), color: None });
-        }
+        obj.position = x_origin;
+    }
+    if dirty_px {
+        let x_int = px.round().clamp(-9_999_999.0, 9_999_999.0) as i32;
+        Readout::X_METER.show(c, &format!("{x_int:+}"), x_origin);
     }
 
     // Timer HUD bars removed — abilities are indicated by the icons near the scoreboard.

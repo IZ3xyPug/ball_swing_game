@@ -43,6 +43,7 @@ pub fn hook_asteroid_anim_for_spawn() -> Option<AnimatedSprite> {
 
 use crate::constants::*;
 use crate::hud::*;
+use crate::hud_pictures::{FrameKind, HudPictures, Readout};
 use crate::images::*;
 use crate::objects::*;
 use super::space_zone::vortex_template;
@@ -410,14 +411,22 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     dist_bar.layer = 100;
 
     let coin_counter      = hud_obj(ctx, "coin_counter",      640.0, 168.0, 26.0,       24.0,  Some(rect_img(640.0, 168.0, coin_counter_img(0))));
-    let score_counter     = hud_obj(ctx, "score_counter",     420.0,  98.0, VW - 450.0, 40.0,  Some(rect_img(420.0,  98.0, score_counter_img(0))));
+    let score_counter     = hud_obj(ctx, "score_counter",     420.0,  98.0, VW - 450.0, 40.0,
+        Some(HudPictures::rect(HudPictures::frame(FrameKind::Score), (420.0, 98.0))));
     let hearts_total_w    = HEART_W * MAX_HEARTS as f32 + HEART_GAP * (MAX_HEARTS as f32 - 1.0);
     let hearts_hud        = hud_obj(ctx, "hearts_hud", hearts_total_w, HEART_H, HEART_HUD_X, HEART_HUD_Y,
-        Some(rect_img(hearts_total_w, HEART_H, hearts_img(MAX_HEARTS as u32, MAX_HEARTS as u32))));
+        Some(HudPictures::rect(HudPictures::hearts(MAX_HEARTS as u32, MAX_HEARTS as u32), (hearts_total_w, HEART_H))));
     let momentum_counter  = hud_obj(ctx, "momentum_counter",  420.0,  86.0, 30.0,       150.0, Some(rect_img(420.0,  86.0, momentum_counter_img(0.0))));
     let gravity_indicator = hud_obj(ctx, "gravity_indicator", 308.0,  84.0, 30.0,       248.0, Some(rect_img(308.0,  84.0, gravity_indicator_img(false, true))));
-    let y_meter           = hud_obj(ctx, "y_meter",           420.0,  86.0, 30.0,       344.0, Some(rect_img(420.0,  86.0, y_counter_img(SPAWN_Y))));
-    let x_meter           = hud_obj(ctx, "x_meter",           420.0,  86.0, 30.0,       442.0, Some(rect_img(420.0,  86.0, x_counter_img(SPAWN_X))));
+    let y_meter           = hud_obj(ctx, "y_meter",           420.0,  86.0, 30.0,       344.0,
+        Some(HudPictures::rect(HudPictures::frame(FrameKind::YMeter), (420.0, 86.0))));
+    let x_meter           = hud_obj(ctx, "x_meter",           420.0,  86.0, 30.0,       442.0,
+        Some(HudPictures::rect(HudPictures::frame(FrameKind::XMeter), (420.0, 86.0))));
+    let readout_glyphs: Vec<(String, GameObject)> = [
+        (Readout::SCORE, (VW - 450.0, 40.0)),
+        (Readout::Y_METER, (30.0, 344.0)),
+        (Readout::X_METER, (30.0, 442.0)),
+    ].into_iter().flat_map(|(readout, origin)| readout.slot_objects(ctx, origin, 100, "hud")).collect();
 
     let mut combo_flash = {
         let (w, h) = (420u32, 80u32);
@@ -710,6 +719,9 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
         .with_object("flip_icon",         flip_icon)
         .with_object("zero_g_icon",       zero_g_icon)
         .with_object("score_x2_icon",     score_x2_icon);
+    for (name, glyph) in readout_glyphs {
+        scene = scene.with_object(&name, glyph);
+    }
 
     // ── Asteroid animation template (shared by hook pool and asteroid pool) ───
     // Decode once here; hook pool and space_asteroid pool both clone from this.
@@ -1064,14 +1076,18 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
 
     // ── Space HUD objects ─────────────────────────────────────────────────
     // Oxygen bar (replaces dist_bar while in space)
+    let oxygen_origin = (VW * 0.5 - OXYGEN_BAR_W * 0.5, 30.0);
     let mut oxygen_bar_obj = GameObject::new_rect(ctx, "oxygen_bar".into(),
-        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None }),
-        (OXYGEN_BAR_W, OXYGEN_BAR_H), (VW * 0.5 - OXYGEN_BAR_W * 0.5, 30.0),
+        Some(crate::hud_pictures::OxygenGauge::frame_image()),
+        (OXYGEN_BAR_W, OXYGEN_BAR_H), oxygen_origin,
         vec!["hud".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     oxygen_bar_obj.visible = false;
     oxygen_bar_obj.ignore_zoom = true;
     oxygen_bar_obj.layer = 100;
     scene = scene.with_object("oxygen_bar", oxygen_bar_obj);
+    for (name, part) in crate::hud_pictures::OxygenGauge::parts(ctx, oxygen_origin, 100) {
+        scene = scene.with_object(&name, part);
+    }
 
     // Welcome text
     let mut space_welcome_text = GameObject::build("space_welcome_text")

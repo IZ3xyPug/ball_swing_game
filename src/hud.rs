@@ -26,6 +26,8 @@ pub fn coin_counter_img(count: u32) -> image::RgbaImage {
     img
 }
 
+/// The one-picture readout, kept as the reference `hud_pictures` is tested against.
+#[cfg(test)]
 pub fn score_counter_img(score: u32) -> image::RgbaImage {
     let w = 420;
     let h = 98;
@@ -70,6 +72,8 @@ pub fn momentum_counter_img(momentum: f32) -> image::RgbaImage {
     img
 }
 
+/// The one-picture readout, kept as the reference `hud_pictures` is tested against.
+#[cfg(test)]
 pub fn x_counter_img(x: f32) -> image::RgbaImage {
     let w = 420;
     let h = 86;
@@ -105,6 +109,8 @@ pub fn x_counter_img(x: f32) -> image::RgbaImage {
     img
 }
 
+/// The one-picture readout, kept as the reference `hud_pictures` is tested against.
+#[cfg(test)]
 pub fn y_counter_img(y: f32) -> image::RgbaImage {
     let w = 420;
     let h = 86;
@@ -258,7 +264,7 @@ pub fn score_x2_timer_img(remaining_ticks: u32, total_ticks: u32) -> image::Rgba
 /// The META counter, in the coin counter's style (the same seven-segment
 /// digits), in violet beside a glowing faceted gem: META is the currency the
 /// shop spends, and it is shown as prominently as coins are in a run.
-pub fn meta_counter_img(count: u64) -> image::RgbaImage {
+pub fn meta_counter_img(count: u64, with_digits: bool) -> image::RgbaImage {
     let (w, h) = (640u32, 168u32);
     let mut img = image::RgbaImage::new(w, h);
     // The gem: a faceted diamond with a soft glow round it.
@@ -285,6 +291,7 @@ pub fn meta_counter_img(count: u64) -> image::RgbaImage {
             img.put_pixel(x, y, image::Rgba([c[0].min(255.0) as u8, c[1].min(255.0) as u8, c[2].min(255.0) as u8, (a * 255.0) as u8]));
         }
     }}
+    if !with_digits { return img; }
     let digits = count.min(9_999_999).to_string();
     let scale = 6;
     let digit_w = 9 * scale;

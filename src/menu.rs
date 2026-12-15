@@ -963,11 +963,14 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
     meta_back.layer = 12_099;
     let mut meta_badge = GameObject::new_rect(ctx, "menu_meta_badge".into(),
         Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
-            image: std::sync::Arc::new(crate::hud::meta_counter_img(0)), color: None }),
+            image: crate::hud_pictures::HudPictures::meta_gem(), color: None }),
         (640.0, 168.0), (VW - 740.0, 32.0), vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     meta_badge.ignore_zoom = true;
     meta_badge.layer = 12_100;
-    let scene = scene.with_object("menu_meta_back", meta_back).with_object("menu_meta_badge", meta_badge);
+    let mut scene = scene.with_object("menu_meta_back", meta_back).with_object("menu_meta_badge", meta_badge);
+    for (name, glyph) in crate::hud_pictures::Readout::META.slot_objects(ctx, (VW - 740.0, 32.0), 12_100, "ui") {
+        scene = scene.with_object(&name, glyph);
+    }
 
     // Embed shop objects at y=0..VH (camera pans from VH to 0 to reveal them)
     shop::extend_with_shop(ctx, scene)
@@ -1153,9 +1156,9 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                     let meta = crate::profile::profile().lock().unwrap().meta_currency;
                     if c.get_i32("menu_meta_shown") != meta as i32 {
                         c.set_var("menu_meta_shown", meta as i32);
-                        if let Some(o) = c.get_game_object_mut("menu_meta_badge") {
-                            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (640.0, 168.0), 0.0),
-                                image: std::sync::Arc::new(crate::hud::meta_counter_img(meta)), color: None });
+                        let origin = c.get_game_object_mut("menu_meta_badge").map(|badge| badge.position);
+                        if let Some(origin) = origin {
+                            crate::hud_pictures::Readout::META.show(c, &meta.min(9_999_999).to_string(), origin);
                         }
                     }
 

@@ -459,10 +459,7 @@ fn enter_space(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     sv(c, "space_welcome_text", true);
     sv(c, "dist_bar", false);
-    if let Some(obj) = c.get_game_object_mut("oxygen_bar") {
-        obj.visible = true;
-        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(1.0, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
-    }
+    crate::hud_pictures::OxygenGauge::show(c, Some(1.0));
 
     // Signal background module to switch to deep-space look
     c.set_var("in_space_mode", true);
@@ -563,7 +560,7 @@ pub fn exit_space(c: &mut Canvas, st: &Arc<Mutex<State>>, forced: bool) {
     cull_all_space_objects(c, st);
     sv(c, "space_welcome_text", false);
     sv(c, "dist_bar", true);
-    sv(c, "oxygen_bar", false);
+    crate::hud_pictures::OxygenGauge::show(c, None);
 
     // Restore camera: screen is fully covered by the exit flash — teleport everything
     // back to valid world-space values instantly. tick_zoom takes over next tick.
@@ -809,9 +806,7 @@ fn tick_space_oxygen(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if q_oxy != last_q {
         st.lock().unwrap().hud_last_oxygen = q_oxy;
         let fill = oxygen as f32 / SPACE_OXYGEN_TICKS as f32;
-        if let Some(obj) = c.get_game_object_mut("oxygen_bar") {
-            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (OXYGEN_BAR_W, OXYGEN_BAR_H), 0.0), image: oxygen_bar_img(fill, OXYGEN_BAR_W as u32, OXYGEN_BAR_H as u32).into(), color: None });
-        }
+        crate::hud_pictures::OxygenGauge::show(c, Some(fill));
 
         // Low oxygen flash warning
         if oxygen == 0 {
