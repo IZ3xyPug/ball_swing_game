@@ -7,7 +7,10 @@
 //!   * boss-attack particles: about 40% on LOW, 70% on MEDIUM, all on HIGH;
 //!   * screen shake is lighter on lower settings;
 //!   * fewer pieces of background decor at once on LOW.
-//! The default is MEDIUM on a phone and HIGH on a desktop.
+//! The default is MEDIUM on a phone (an app, or a web page driven by touch)
+//! and HIGH on a desktop. The choice also sets the engine's own quality
+//! (`Quality::engine`): post off and lights capped on LOW, effects at half
+//! resolution on MEDIUM and LOW.
 
 use quartz::*;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -24,9 +27,25 @@ impl Quality {
     pub fn index(self) -> u8 { match self { Quality::Low => 0, Quality::Medium => 1, Quality::High => 2 } }
     pub fn from_index(i: i64) -> Self { match i { 0 => Quality::Low, 1 => Quality::Medium, _ => Quality::High } }
     pub fn label(self) -> &'static str { match self { Quality::Low => "LOW", Quality::Medium => "MEDIUM", Quality::High => "HIGH" } }
-    /// What a fresh profile gets.
+    /// What a fresh profile gets: a phone browser (a touch page) is a phone too.
     pub fn default_for_platform() -> Self {
-        if cfg!(target_os = "android") || cfg!(target_os = "ios") { Quality::Medium } else { Quality::High }
+        let phone = cfg!(target_os = "ios") || crate::constants::mobile_controls_enabled();
+        if phone { Quality::Medium } else { Quality::High }
+    }
+
+    /// The engine quality this game quality stands for.
+    pub fn engine(self) -> quartz::Quality {
+        match self { Quality::Low => quartz::Quality::Low, Quality::Medium => quartz::Quality::Medium, Quality::High => quartz::Quality::High }
+    }
+
+    /// Puts the current game quality on the engine's levers when they differ.
+    /// The engine's settings also set the shake scale, so the game's own
+    /// shake switch goes back on after.
+    pub fn sync_engine(canvas: &mut Canvas) {
+        let wanted = quality().engine();
+        if canvas.settings().quality == wanted { return; }
+        canvas.change_settings(|values| values.quality = wanted);
+        apply_shake_setting();
     }
 }
 

@@ -1045,6 +1045,8 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
             // the last visit, it matched the profile and never redrew, so META
             // read 0 on every boot and every return from a run.)
             canvas.set_var("menu_meta_shown", -1i32);
+            // The profile chosen before the menu carries the graphics quality.
+            crate::graphics::Quality::sync_engine(canvas);
             canvas.set_var("menu_dd_open", false);
             // Returning to main menu is the only transition that stops in-game music.
             audio_state::stop_game_bgm();
@@ -1661,6 +1663,7 @@ pub fn build_menu_settings_scene(ctx: &mut Context) -> Scene {
             for (i, q) in crate::graphics::Quality::ALL.into_iter().enumerate() {
                 canvas.register_custom_event(format!("ms_gfx_{i}"), move |c| {
                     crate::graphics::set_quality(q);
+                    crate::graphics::Quality::sync_engine(c);
                     ms_gfx_refresh(c);
                 });
             }

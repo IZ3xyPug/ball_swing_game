@@ -1111,6 +1111,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
         .on_enter(move |canvas| {
             let __t0 = web_time::Instant::now();
             let __prof = |what: &str| if std::env::var("START_PROFILE").is_ok() { eprintln!("START {what}: {:?}", __t0.elapsed()); };
+            crate::graphics::Quality::sync_engine(canvas);
             // ── Crystalline renderer ─────────────────────────────────────
             // Re-create the physics world on every game entry so there is no
             // stale solver state or leftover particles from a previous run.
