@@ -135,8 +135,7 @@ fn set_image(i: usize) -> Option<Arc<image::RgbaImage>> {
 /// image. Only the current pair is kept; the Arcs stay the same while the
 /// choice does, so each texture uploads once.
 fn themed_images(i: usize, theme: usize) -> Option<(Arc<image::RgbaImage>, Arc<image::RgbaImage>)> {
-    static CURRENT: OnceLock<Mutex<Option<((usize, usize), Arc<image::RgbaImage>, Arc<image::RgbaImage>)>>> = OnceLock::new();
-    let mut cur = CURRENT.get_or_init(|| Mutex::new(None)).lock().unwrap();
+    let mut cur = THEMED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((k, a, b)) = cur.as_ref() {
         if *k == (i, theme) { return Some((a.clone(), b.clone())); }
     }
@@ -144,6 +143,55 @@ fn themed_images(i: usize, theme: usize) -> Option<(Arc<image::RgbaImage>, Arc<i
     let mirror = Arc::new(image::imageops::flip_horizontal(&*img));
     *cur = Some(((i, theme), img.clone(), mirror.clone()));
     Some((img, mirror))
+}
+
+/// The current set's (set, theme) pair: the themed image and its mirror.
+type ThemedPair = ((usize, usize), Arc<image::RgbaImage>, Arc<image::RgbaImage>);
+static THEMED: Mutex<Option<ThemedPair>> = Mutex::new(None);
+static STAR_OVERLAY_UP: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
+static STAR_OVERLAY_DOWN: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
+
+/// The pictures a run first draws in the sky, built and uploaded ahead: built on the first frame
+/// of play they held it for ~25 ms, and it uploaded 31 MB.
+pub struct NebulaAhead;
+
+impl NebulaAhead {
+    /// Builds the star overlays and the canvas's nebula set in its sky theme, off the frame (on
+    /// the web in short steps once the sky pictures are in).
+    pub fn build(c: &Canvas) {
+        static STARTED: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+        let wanted = Self::wanted(c);
+        {
+            let mut started = STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *started == Some(wanted) { return; }
+            *started = Some(wanted);
+        }
+        let (set, theme) = wanted;
+        let pieces: Vec<(bool, Box<dyn FnOnce() + Send>)> = vec![
+            (true, Box::new(|| { let _ = star_overlay(false); })),
+            (true, Box::new(|| { let _ = star_overlay(true); })),
+            (false, Box::new(move || { let _ = set_image(set); })),
+            (false, Box::new(move || { let _ = themed_images(set, theme); })),
+        ];
+        crate::web_steps::WebSteps::run_each_after("nebula_warm", pieces, super::build_scene::SkyPictures::are_built);
+    }
+
+    /// Queues those of them already built for upload over the coming frames.
+    pub fn upload(c: &Canvas) {
+        let wanted = Self::wanted(c);
+        let mut pictures: Vec<Arc<image::RgbaImage>> = [&STAR_OVERLAY_UP, &STAR_OVERLAY_DOWN].into_iter().filter_map(|cell| cell.get().cloned()).collect();
+        if let Some((key, themed, mirror)) = THEMED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+            if *key == wanted {
+                pictures.push(themed.clone());
+                if c.get_bool(crate::sky::LIVING_VAR) { pictures.push(mirror.clone()); }
+            }
+        }
+        c.upload_soon(pictures);
+    }
+
+    fn wanted(c: &Canvas) -> (usize, usize) {
+        (nebula_set(c), (c.get_i32(crate::sky::THEME_VAR).max(0) as usize).min(crate::sky::THEMES.len() - 1))
+    }
 }
 
 /// LIVING NEBULA: how fast the clouds drift on their own (sky px per frame),
@@ -168,11 +216,10 @@ fn star_rows(h: u32) -> (u32, u32, u32) {
 /// have them and faded through the horizon blend exactly as the sky fades
 /// them. `flipped` matches the upside-down sky.
 fn star_overlay(flipped: bool) -> Arc<image::RgbaImage> {
-    static UP: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
-    static DOWN: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
     let build = || {
         let (w, h) = (VW as u32, VH as u32);
-        let field = quartz::star_field(w, h, STARFIELD_STAR_COUNT, 0xCAFE_BABE);
+        // The sky's own starfield (the same seed and count), not a second one built here.
+        let field = super::build_scene::SkyPictures::starfield();
         let (pure_end, blend_end, _) = star_rows(h);
         let mut img = image::RgbaImage::new(w, blend_end);
         for y in 0..blend_end {
@@ -180,7 +227,7 @@ fn star_overlay(flipped: bool) -> Arc<image::RgbaImage> {
                 1.0 - (y - pure_end) as f32 / (blend_end - pure_end) as f32
             };
             for x in 0..w {
-                let p = field.image.get_pixel(x, y);
+                let p = field.get_pixel(x, y);
                 // The field's empty sky is (5, 5, 15); anything brighter is star.
                 if p[0] < 20 && p[1] < 20 && p[2] < 25 { continue; }
                 img.put_pixel(x, y, image::Rgba([p[0], p[1], p[2], (255.0 * weight) as u8]));
@@ -189,9 +236,9 @@ fn star_overlay(flipped: bool) -> Arc<image::RgbaImage> {
         img
     };
     if flipped {
-        DOWN.get_or_init(|| Arc::new(crate::images::flip_image_vertical(&star_overlay(false)))).clone()
+        STAR_OVERLAY_DOWN.get_or_init(|| Arc::new(crate::images::flip_image_vertical(&star_overlay(false)))).clone()
     } else {
-        UP.get_or_init(|| Arc::new(build())).clone()
+        STAR_OVERLAY_UP.get_or_init(|| Arc::new(build())).clone()
     }
 }
 

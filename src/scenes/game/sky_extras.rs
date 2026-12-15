@@ -85,7 +85,13 @@ const EYE_FRAMES: usize = 24;
 const EYE_SIZE: (u32, u32) = (640, 62);
 fn eye_frames() -> &'static Vec<Img> {
     static F: OnceLock<Vec<Img>> = OnceLock::new();
-    F.get_or_init(|| (0..EYE_FRAMES).map(|f| {
+    F.get_or_init(|| (0..EYE_FRAMES).map(eye_frame).collect())
+}
+
+/// One frame of the eye's turn, built once (a frame per step of the web's warm-up).
+fn eye_frame(f: usize) -> Img {
+    static FRAMES: [OnceLock<Img>; EYE_FRAMES] = [const { OnceLock::new() }; EYE_FRAMES];
+    FRAMES[f].get_or_init(|| {
         let turn = f as f32 / EYE_FRAMES as f32 * std::f32::consts::TAU / 2.0; // two arms: half a turn repeats
         Arc::new(image::RgbaImage::from_fn(EYE_SIZE.0, EYE_SIZE.1, |x, y| {
             let (u, v) = ((x as f32 + 0.5) / EYE_SIZE.0 as f32 * 2.0 - 1.0, (y as f32 + 0.5) / EYE_SIZE.1 as f32 * 2.0 - 1.0);
@@ -100,7 +106,7 @@ fn eye_frames() -> &'static Vec<Img> {
             let a = arms * eye * (1.0 - smooth(0.35, 1.0, r)) * (0.55 + 0.45 * fine) * 0.75;
             rgba(mix3([200.0, 205.0, 220.0], [255.0, 255.0, 255.0], n), a)
         }))
-    }).collect())
+    }).clone()
 }
 
 /// A meteor: a streak, bright at its head (the right end), fading behind.
@@ -136,11 +142,12 @@ pub fn card_art(_idx: usize, w: u32) -> image::RgbaImage {
 }
 
 /// Build all the art off the main thread (the shop and the run both use it).
+/// On the web a piece per step: built in one job they held a frame for 36 ms.
 pub fn prewarm() {
-    quartz::background::Background::run("sky_extras_warm", || {
-        let _ = (glow_img(), meteor_img());
-        let _ = eye_frames();
-    });
+    let mut pieces: Vec<Box<dyn FnOnce() + Send>> = vec![Box::new(|| { let _ = (glow_img(), meteor_img()); })];
+    pieces.extend((0..EYE_FRAMES).map(|f| Box::new(move || { let _ = eye_frame(f); }) as Box<dyn FnOnce() + Send>));
+    pieces.push(Box::new(|| { let _ = eye_frames(); }));
+    crate::web_steps::WebSteps::run_each("sky_extras_warm", pieces);
 }
 
 // ── Objects ──────────────────────────────────────────────────────────────────

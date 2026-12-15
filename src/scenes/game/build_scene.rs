@@ -48,34 +48,35 @@ fn compute_bg_images() -> BgImages {
 fn compute_bg_images_inner() -> BgImages {
     let mut build = BgImagesBuild::new();
     build.ground = Some(build.ground_picture());
-    build.vivid = Some(build.vivid_picture());
     // Earth is the original photo, tinted to the background colour.
     // One per background colour, built side by side (each is a full-size
     // picture; one after another they took most of the build's time).
-    // The web has one thread (and QUARTZ_WEB_PATHS=1 takes its path natively),
-    // so there they are built one after another.
-    let palettes: Vec<image::RgbaImage> = if quartz::background::Background::has_threads() {
+    // The web path builds them one after another, in bands of rows.
+    let palettes: Vec<SkyRows> = if quartz::background::Background::has_threads() {
         std::thread::scope(|scope| {
             let build = &build;
-            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || build.palette(colour))).collect();
-            handles.into_iter().map(|h| h.join().expect("palette")).collect()
+            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || SkyRows::whole(SkyKind::Palette(colour), build))).collect();
+            handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
         })
     } else {
-        SHOP_BG_COLORS.iter().map(|&colour| build.palette(colour)).collect()
+        SHOP_BG_COLORS.iter().map(|&colour| SkyRows::whole(SkyKind::Palette(colour), &build)).collect()
     };
-    for palette in palettes { build.add_palette(palette); }
+    for palette in palettes { build.keep(palette); }
     build.finish()
 }
 
-/// The sky pictures part way through their build. On the web each piece is one step of a
-/// warm-up job: built whole they held a frame for 223 ms.
+/// The sky pictures part way through their build. On the web each picture is written a band of
+/// rows per step: written whole, one held a frame for 49-57 ms.
 struct BgImagesBuild {
     starfield: Arc<image::RgbaImage>,
     /// Earth's photo, sized to the sky and curved (every palette tints it).
     ground: Option<image::RgbaImage>,
-    vivid: Option<image::RgbaImage>,
+    vivid: Option<(Arc<image::RgbaImage>, Arc<image::RgbaImage>)>,
     palettes: Vec<Arc<image::RgbaImage>>,
     palettes_flip: Vec<Arc<image::RgbaImage>>,
+    transparent_stars: Option<Arc<image::RgbaImage>>,
+    /// The picture being written on the web path.
+    writing: Option<SkyRows>,
 }
 
 impl BgImagesBuild {
@@ -84,7 +85,7 @@ impl BgImagesBuild {
     fn new() -> Self {
         let (bg_w, bg_h) = Self::SIZE;
         let starfield = star_field(bg_w, bg_h, STARFIELD_STAR_COUNT, 0xCAFE_BABE).image;
-        Self { starfield, ground: None, vivid: None, palettes: Vec::new(), palettes_flip: Vec::new() }
+        Self { starfield, ground: None, vivid: None, palettes: Vec::new(), palettes_flip: Vec::new(), transparent_stars: None, writing: None }
     }
 
     /// Starts the build on the web path, a piece per step; on a thread, whole.
@@ -108,85 +109,158 @@ impl BgImagesBuild {
         });
     }
 
-    /// Builds the next piece; false once every piece is in.
+    /// Builds the next piece, or the next rows of one; false once every piece is in.
     fn add_next_piece(&mut self) -> bool {
         if self.ground.is_none() {
             self.ground = Some(self.ground_picture());
-        } else if self.vivid.is_none() {
-            self.vivid = Some(self.vivid_picture());
-        } else if let Some(&colour) = SHOP_BG_COLORS.get(self.palettes.len()) {
-            let palette = self.palette(colour);
-            self.add_palette(palette);
+            return true;
+        }
+        let Some(mut writing) = self.writing.take().or_else(|| self.next_picture().map(SkyRows::new)) else { return false };
+        if writing.write(&self.starfield, self.ground.as_ref(), &crate::web_steps::WebSteps::deadline()) {
+            self.keep(writing);
         } else {
-            return false;
+            self.writing = Some(writing);
         }
         true
+    }
+
+    /// The picture still to write, in the order the web builds them.
+    fn next_picture(&self) -> Option<SkyKind> {
+        if self.vivid.is_none() {
+            return Some(SkyKind::Vivid);
+        }
+        if let Some(&colour) = SHOP_BG_COLORS.get(self.palettes.len()) {
+            return Some(SkyKind::Palette(colour));
+        }
+        self.transparent_stars.is_none().then_some(SkyKind::Stars)
     }
 
     // Aurora image decoded once; Triangle filter is imperceptible for a bg
     // and is ~10x faster than Lanczos3.
     fn ground_picture(&self) -> image::RgbaImage {
         let (bg_w, bg_h) = Self::SIZE;
-        let aurora = image::load_from_memory(include_bytes!("../../../assets/aurora_earth.gif"))
-            .expect("aurora_earth.gif decode")
-            .to_rgba8();
-        let big = image::imageops::resize(&aurora, bg_w, bg_h, image::imageops::FilterType::Triangle);
+        let Ok(aurora) = image::load_from_memory(include_bytes!("../../../assets/aurora_earth.gif")) else {
+            return image::RgbaImage::new(bg_w, bg_h);
+        };
+        let big = image::imageops::resize(&aurora.to_rgba8(), bg_w, bg_h, image::imageops::FilterType::Triangle);
         // Earth bends away at the picture's edges like the other planets.
         curve_planet(&big)
     }
 
-    fn vivid_picture(&self) -> image::RgbaImage {
-        let (bg_w, bg_h) = Self::SIZE;
-        let grad_vivid = gradient_rect(bg_w, bg_h, (8, 26, 74), (104, 194, 255));
-        composite_starfield_gradient(&self.starfield, &grad_vivid, bg_w, bg_h, bg_h / 8)
-    }
-
-    fn palette(&self, (pr, pg, pb): (u8, u8, u8)) -> image::RgbaImage {
-        let (bg_w, bg_h) = Self::SIZE;
-        let mut tinted = self.ground.clone().unwrap_or_else(|| self.ground_picture());
-        for px in tinted.pixels_mut() {
-            px[0] = (px[0] as f32 * 0.30 + pr as f32 * 0.70).min(255.0) as u8;
-            px[1] = (px[1] as f32 * 0.30 + pg as f32 * 0.70).min(255.0) as u8;
-            px[2] = (px[2] as f32 * 0.30 + pb as f32 * 0.70).min(255.0) as u8;
-        }
-        composite_starfield_gradient(&self.starfield, &tinted, bg_w, bg_h, bg_h / 8)
-    }
-
-    fn add_palette(&mut self, palette: image::RgbaImage) {
-        self.palettes_flip.push(Arc::new(flip_image_vertical(&palette)));
-        self.palettes.push(Arc::new(palette));
-    }
-
-    fn finish(mut self) -> BgImages {
-        let (_, bg_h) = Self::SIZE;
-        // The moving stars, transparent between them, and faded out over the
-        // planet: these panels cover the whole sky, so their stars were showing
-        // on the planet's ground as if through gaps in it.
-        let transparent_stars = {
-            let mut img: image::RgbaImage = (*self.starfield).clone();
-            let (fade0, fade1) = (bg_h as f32 * 0.62, bg_h as f32 * 0.78);
-            for (_, y, pixel) in img.enumerate_pixels_mut() {
-                if pixel[0] < 20 && pixel[1] < 20 && pixel[2] < 25 {
-                    pixel[3] = 0;
-                }
-                let k = 1.0 - ((y as f32 - fade0) / (fade1 - fade0)).clamp(0.0, 1.0);
-                pixel[3] = (pixel[3] as f32 * k) as u8;
+    fn keep(&mut self, written: SkyRows) {
+        let SkyRows { kind, picture, flip, .. } = written;
+        let picture = Arc::new(picture);
+        let flip = Arc::new(flip.unwrap_or_default());
+        match kind {
+            SkyKind::Vivid => self.vivid = Some((picture, flip)),
+            SkyKind::Palette(_) => {
+                self.palettes.push(picture);
+                self.palettes_flip.push(flip);
             }
-            Arc::new(img)
-        };
-        let vivid = match self.vivid.take() {
-            Some(vivid) => vivid,
-            None => self.vivid_picture(),
-        };
-        let vivid_flip = Arc::new(flip_image_vertical(&vivid));
+            SkyKind::Stars => self.transparent_stars = Some(picture),
+        }
+    }
+
+    /// The pictures, any not yet written written whole.
+    fn finish(mut self) -> BgImages {
+        while let Some(kind) = self.next_picture() {
+            let rows = SkyRows::whole(kind, &self);
+            self.keep(rows);
+        }
+        let (vivid, vivid_flip) = self.vivid.unwrap_or_default();
         BgImages {
-            vivid: Arc::new(vivid),
+            vivid,
             vivid_flip,
             palettes: self.palettes,
             palettes_flip: self.palettes_flip,
             space: self.starfield,
-            transparent_stars,
+            transparent_stars: self.transparent_stars.unwrap_or_default(),
         }
+    }
+}
+
+/// Which full-size sky picture a [`SkyRows`] writes.
+#[derive(Clone, Copy)]
+enum SkyKind {
+    /// The vivid gradient under the stars.
+    Vivid,
+    /// Earth's photo tinted to a background colour, under the stars.
+    Palette((u8, u8, u8)),
+    /// The moving stars alone, transparent between them and faded out over the planet: these
+    /// panels cover the whole sky, so their stars showed on the planet's ground.
+    Stars,
+}
+
+impl SkyKind {
+    /// This picture's pixel at (`x`, `y`) over the starfield's `star` there.
+    fn pixel(self, (x, y): (u32, u32), star: image::Rgba<u8>, ground: Option<&image::RgbaImage>, split: StarSplit) -> image::Rgba<u8> {
+        let (_, h) = BgImagesBuild::SIZE;
+        match self {
+            SkyKind::Vivid => {
+                // `gradient_rect` from (8, 26, 74) down to (104, 194, 255).
+                let t = y as f32 / h as f32;
+                let lerp = |top: f32, bottom: f32| (top * (1.0 - t) + bottom * t) as u8;
+                split.over(star, image::Rgba([lerp(8.0, 104.0), lerp(26.0, 194.0), lerp(74.0, 255.0), 255]), y)
+            }
+            SkyKind::Palette((pr, pg, pb)) => {
+                let mut photo = ground.map_or(image::Rgba([0, 0, 0, 255]), |ground| *ground.get_pixel(x, y));
+                for (channel, tint) in [pr, pg, pb].into_iter().enumerate() {
+                    photo[channel] = (f32::from(photo[channel]) * 0.30 + f32::from(tint) * 0.70).min(255.0) as u8;
+                }
+                split.over(star, photo, y)
+            }
+            SkyKind::Stars => {
+                let mut star = star;
+                if star[0] < 20 && star[1] < 20 && star[2] < 25 {
+                    star[3] = 0;
+                }
+                let (fade_from, fade_to) = (h as f32 * 0.62, h as f32 * 0.78);
+                let keep = 1.0 - ((y as f32 - fade_from) / (fade_to - fade_from)).clamp(0.0, 1.0);
+                star[3] = (f32::from(star[3]) * keep) as u8;
+                star
+            }
+        }
+    }
+}
+
+/// A full-size sky picture (and its upside-down twin) written a band of rows at a time. Every
+/// row is row-local, so a band is exactly the rows of the picture built whole.
+struct SkyRows {
+    kind: SkyKind,
+    picture: image::RgbaImage,
+    flip: Option<image::RgbaImage>,
+    row: u32,
+}
+
+impl SkyRows {
+    fn new(kind: SkyKind) -> Self {
+        let (w, h) = BgImagesBuild::SIZE;
+        let flip = (!matches!(kind, SkyKind::Stars)).then(|| image::RgbaImage::new(w, h));
+        Self { kind, picture: image::RgbaImage::new(w, h), flip, row: 0 }
+    }
+
+    /// The picture written in one go (on a thread of its own).
+    fn whole(kind: SkyKind, build: &BgImagesBuild) -> Self {
+        let mut rows = Self::new(kind);
+        while !rows.write(&build.starfield, build.ground.as_ref(), &crate::web_steps::StepDeadline::never()) {}
+        rows
+    }
+
+    /// Writes rows until `deadline` passes, at least one; true once every row is in.
+    fn write(&mut self, starfield: &image::RgbaImage, ground: Option<&image::RgbaImage>, deadline: &crate::web_steps::StepDeadline) -> bool {
+        let (w, h) = BgImagesBuild::SIZE;
+        let split = StarSplit::of(h);
+        while self.row < h {
+            let y = self.row;
+            for x in 0..w {
+                let pixel = self.kind.pixel((x, y), *starfield.get_pixel(x, y), ground, split);
+                self.picture.put_pixel(x, y, pixel);
+                if let Some(flip) = self.flip.as_mut() { flip.put_pixel(x, h - 1 - y, pixel); }
+            }
+            self.row += 1;
+            if deadline.is_past() { break; }
+        }
+        self.row >= h
     }
 }
 
@@ -231,6 +305,12 @@ impl SkyPictures {
         let ready = (planet != 0).then(|| planet_sky_ready(planet, bg_sel)).flatten();
         let (sky, flip) = ready.map_or_else(|| (imgs.palettes[bg_sel].clone(), imgs.palettes_flip[bg_sel].clone()), |pair| (pair.0.clone(), pair.1.clone()));
         c.upload_soon([sky, flip, imgs.space.clone(), imgs.transparent_stars.clone()]);
+        super::nebula::NebulaAhead::upload(c);
+    }
+
+    /// The sky's starfield: the built one, else one made the same way.
+    pub fn starfield() -> Arc<image::RgbaImage> {
+        BG_IMAGES.get().map_or_else(|| star_field(VW as u32, VH as u32, STARFIELD_STAR_COUNT, 0xCAFE_BABE).image, |images| images.space.clone())
     }
 
     /// Runs `work` as job `name` once the pictures are built. On the web it waits in short steps
@@ -315,7 +395,7 @@ fn planet_sky_ready(planet: usize, bg_sel: usize) -> Option<SkyPair> {
     let mut b = BUILDING.lock().unwrap();
     if *b != Some((planet, bg_sel)) {
         *b = Some((planet, bg_sel));
-        SkyPictures::after_built("build_scene_warm", move || {
+        SkyPictures::after_built("planet_sky_warm", move || {
             let p = planet_sky(planet, bg_sel);
             *CURRENT_PEEK.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap() = Some(((planet, bg_sel), p));
         });
@@ -1187,7 +1267,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     // cannon frames and node art decoded. The shutter's art is the same story
     // for the first trip back to the menu.
     // One piece at a time on the web, where together they held a frame for 46 ms.
-    crate::web_steps::WebSteps::run_each("build_scene_warm", vec![
+    crate::web_steps::WebSteps::run_each("game_art_warm", vec![
         Box::new(super::helpers::prewarm_hook_artifact),
         Box::new(super::helpers::prewarm_hook_artifact_green),
         Box::new(super::helpers::prewarm_zero_g_overlay),
@@ -1262,7 +1342,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             }
             // Pre-warm comet GIF + warning image OnceLocks in a background
             // thread so the first J-press has zero decode lag.
-            quartz::background::Background::run("build_scene_warm", spawning::preload_comet_assets);
+            spawning::CometAssets::preload();
 
             // ── Player particle trail ────────────────────────────────────
             let trail_color = selected_trail_color(canvas);
@@ -2357,9 +2437,11 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             super::space_zone::prewarm_space_coin_decode();
             // Pre-warm artifact hook GIF decode (background thread) to avoid
             // per-spawn disk read and decode stalls during gameplay.
-            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_hook_artifact(); });
-            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_hook_artifact_green(); });
-            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_zero_g_overlay(); });
+            quartz::background::Background::run("hook_artifact_warm", || { super::helpers::prewarm_hook_artifact(); });
+            quartz::background::Background::run("hook_artifact_green_warm", || { super::helpers::prewarm_hook_artifact_green(); });
+            quartz::background::Background::run("zero_g_overlay_warm", || { super::helpers::prewarm_zero_g_overlay(); });
+            // The sky's first pictures, if built since PLAY asked: uploaded before the launch draws them.
+            super::nebula::NebulaAhead::upload(canvas);
 
             // Assign overlay animations once so they're ready to play on demand.
             if let Some(obj) = canvas.get_game_object_mut("zero_g_overlay") {

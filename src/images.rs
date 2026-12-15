@@ -113,43 +113,47 @@ pub fn composite_starfield_gradient_with_ratio(
     blend_h: u32,
     split_ratio: f32,
 ) -> image::RgbaImage {
-    // Keep the same soft blend logic, but move the split down so the
-    // space/starfield area occupies more of the screen.
-    let split_y = ((out_h as f32) * split_ratio.clamp(0.35, 0.90)) as u32;
-    let mut img = image::RgbaImage::new(out_w, out_h);
-    for py in 0..out_h {
-        for px in 0..out_w {
-            let star_px = starfield.get_pixel(px % starfield.width(), py % starfield.height());
-            let grad_px = gradient.get_pixel(px % gradient.width(), py % gradient.height());
+    let split = StarSplit::new(out_h, blend_h, split_ratio);
+    image::RgbaImage::from_fn(out_w, out_h, |px, py| {
+        let star_px = *starfield.get_pixel(px % starfield.width(), py % starfield.height());
+        let grad_px = *gradient.get_pixel(px % gradient.width(), py % gradient.height());
+        split.over(star_px, grad_px, py)
+    })
+}
 
-            let pixel = if py < split_y.saturating_sub(blend_h) {
-                // Pure starfield
-                *star_px
-            } else if py < split_y + blend_h {
-                // Blend zone
-                let blend_start = split_y.saturating_sub(blend_h) as f32;
-                let blend_end = (split_y + blend_h) as f32;
-                let t = ((py as f32 - blend_start) / (blend_end - blend_start)).clamp(0.0, 1.0);
-                let sr = star_px[0] as f32;
-                let sg = star_px[1] as f32;
-                let sb = star_px[2] as f32;
-                let gr = grad_px[0] as f32;
-                let gg = grad_px[1] as f32;
-                let gb = grad_px[2] as f32;
-                image::Rgba([
-                    (sr * (1.0 - t) + gr * t) as u8,
-                    (sg * (1.0 - t) + gg * t) as u8,
-                    (sb * (1.0 - t) + gb * t) as u8,
-                    255,
-                ])
-            } else {
-                // Pure gradient
-                *grad_px
-            };
-            img.put_pixel(px, py, pixel);
-        }
+/// Where a sky's starfield gives way to its gradient: pure stars above, a soft blend over
+/// `2 * blend_h` rows, the gradient below. Row-local, so a sky can be written in bands of rows.
+#[derive(Clone, Copy)]
+pub struct StarSplit {
+    split_y: u32,
+    blend_h: u32,
+}
+
+impl StarSplit {
+    /// The split for a sky `out_h` tall; `split_ratio` moves it down so the stars fill more.
+    pub fn new(out_h: u32, blend_h: u32, split_ratio: f32) -> Self {
+        Self { split_y: ((out_h as f32) * split_ratio.clamp(0.35, 0.90)) as u32, blend_h }
     }
-    img
+
+    /// The run's sky split (`composite_starfield_gradient`).
+    pub fn of(out_h: u32) -> Self {
+        Self::new(out_h, out_h / 8, 0.56)
+    }
+
+    /// The sky pixel in row `py` from its star and gradient pixels.
+    pub fn over(self, star_px: image::Rgba<u8>, grad_px: image::Rgba<u8>, py: u32) -> image::Rgba<u8> {
+        let blend_start = self.split_y.saturating_sub(self.blend_h);
+        if py < blend_start {
+            return star_px;
+        }
+        if py >= self.split_y + self.blend_h {
+            return grad_px;
+        }
+        let blend_end = (self.split_y + self.blend_h) as f32;
+        let t = ((py as f32 - blend_start as f32) / (blend_end - blend_start as f32)).clamp(0.0, 1.0);
+        let mix = |channel: usize| (f32::from(star_px[channel]) * (1.0 - t) + f32::from(grad_px[channel]) * t) as u8;
+        image::Rgba([mix(0), mix(1), mix(2), 255])
+    }
 }
 
 pub fn solid(r: u8, g: u8, b: u8, a: u8) -> image::RgbaImage {

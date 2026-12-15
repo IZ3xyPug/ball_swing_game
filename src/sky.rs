@@ -125,6 +125,7 @@ pub fn prewarm_planet(c: &quartz::Canvas) {
     let planet = planet_of(c);
     let bg_sel = (c.get_i32("player_bg_selected").max(0) as usize).min(crate::shop::SHOP_BG_COLORS.len() - 1);
     crate::scenes::game::build_scene::prewarm_sky(planet, bg_sel);
+    crate::scenes::game::nebula::NebulaAhead::build(c);
     if planet == 0 { crate::scenes::game::planet::prewarm(bg_sel); }
     if Some(planet) == planet_by_id("ocean") { crate::scenes::game::water::prewarm(crate::shop::SHOP_BG_COLORS[bg_sel]); }
 }

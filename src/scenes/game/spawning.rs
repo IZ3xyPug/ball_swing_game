@@ -141,17 +141,43 @@ pub fn tick_spawn_animations(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 }
 
-/// Debug helper: spawn one comet targeting the player from above.
-/// Shows a 2-second warning indicator first; comet appears when warning finishes.
-/// Returns true if queued, false if pool is empty.
-/// Pre-warm all comet asset OnceLocks. Call from a background thread at scene
-/// entry so the first J-press has no lag.
-pub fn preload_comet_assets() {
-    comet_template();
-    warn_img_dark();
-    warn_img_light();
-    warn_img_dark_explode();
-    warn_img_light_explode();
+/// The comet's frames and its warning pictures, decoded ahead of the first comet.
+pub struct CometAssets {
+    gif: Option<crate::stepped_gif::SteppedGif>,
+    warnings: Vec<fn() -> Image>,
+}
+
+impl CometAssets {
+    /// Decodes them off the frame; on the web a GIF frame or one warning picture per step
+    /// (decoded in one job they held the frame after PLAY for ~57 ms).
+    pub fn preload() {
+        crate::web_steps::WebSteps::run("comet_warm", || {
+            let mut assets = Self::new();
+            move || assets.step()
+        });
+    }
+
+    fn new() -> Self {
+        let gif = if COMET_TEMPLATE.get().is_some() { None }
+            else { crate::stepped_gif::SteppedGif::new(include_bytes!("../../../assets/comet.gif"), (COMET_SIZE, COMET_SIZE)) };
+        Self { gif, warnings: vec![warn_img_dark, warn_img_light, warn_img_dark_explode, warn_img_light_explode] }
+    }
+
+    /// Decodes one GIF frame or one warning picture; true once all are in.
+    fn step(&mut self) -> bool {
+        if let Some(decode) = self.gif.as_mut() {
+            let decoded = decode.step(|_| {});
+            if !matches!(decoded, Ok(false)) {
+                let anim = self.gif.take().filter(|_| decoded.is_ok()).and_then(|done| done.finish(COMET_FPS));
+                if let Some(anim) = anim { let _ = COMET_TEMPLATE.set(anim); }
+            }
+            return false;
+        }
+        self.warnings.pop().is_none_or(|warm| {
+            let _ = warm();
+            false
+        })
+    }
 }
 
 /// Spawn one meteor arriving from `angle_deg`, measured on screen: 0 is from

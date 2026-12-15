@@ -85,7 +85,7 @@ impl WebSteps {
 
     /// The deadline of one step started now.
     pub fn deadline() -> StepDeadline {
-        StepDeadline { ends: Instant::now() + Self::STEP }
+        StepDeadline { ends: Some(Instant::now() + Self::STEP) }
     }
 
     fn queue_next(name: &'static str, ticket: u64) {
@@ -108,19 +108,24 @@ impl WebSteps {
 
 /// When the current step should hand the page back.
 pub struct StepDeadline {
-    ends: Instant,
+    ends: Option<Instant>,
 }
 
 impl StepDeadline {
     /// A deadline already past: a step given it does the least it can.
     #[cfg(test)]
     pub fn past() -> Self {
-        Self { ends: Instant::now() }
+        Self { ends: Some(Instant::now()) }
+    }
+
+    /// No deadline: work given it runs to its end (on a thread of its own).
+    pub fn never() -> Self {
+        Self { ends: None }
     }
 
     /// Whether this step has had its time.
     pub fn is_past(&self) -> bool {
-        Instant::now() >= self.ends
+        self.ends.is_some_and(|ends| Instant::now() >= ends)
     }
 }
 
