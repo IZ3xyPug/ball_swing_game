@@ -364,9 +364,14 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                     (Effect::SonicRing { intensity: 1.0 }, true)
                 }
             }
-            // Faintly always: the star is the thing bending space.
-            _ => (Effect::GravityLens { strength: 0.1 }, true),
+            // Faintly always: the star is the thing bending space. Pending look decision (G14).
+            _ => (Effect::GravityLens { strength: 0.1 }, !crate::look_options::LookOptions::current().no_idle_lens),
         };
+        if !show {
+            if let Some(field) = c.get_game_object_mut("magnetar_field") {
+                field.visible = false;
+            }
+        }
         if show {
             if let Some(o) = c.get_game_object_mut("magnetar_field") {
                 o.size = (dsz, dsz);

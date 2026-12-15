@@ -12,6 +12,7 @@ pub mod state;
 mod achievements;
 mod daily;
 mod graphics;
+mod look_options;
 mod difficulty;
 mod hazards;
 mod mode;

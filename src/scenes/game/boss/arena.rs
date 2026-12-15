@@ -907,7 +907,10 @@ pub(crate) fn tick_boss_lights(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         c.add_light(ls);
         c.attach_light("boss_light", "boss", (0.0, 0.0));
     }
-    c.set_light_enabled("boss_light", spawned);
+    // Pending look decision (G12): in daylight these lights keep every frame on the lit path.
+    let lit_here = !crate::look_options::LookOptions::current().boss_light_only_in_dark
+        || c.ambient().is_some_and(|a| a.strength < 1.0 || a.color != Color(255, 255, 255, 255));
+    c.set_light_enabled("boss_light", spawned && lit_here);
 
     // Bolts: faint orange light, lit only while the bolt is visible. The
     // (light, bolt) names are built once, not formatted twice a bolt a tick.
@@ -922,7 +925,7 @@ pub(crate) fn tick_boss_lights(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             c.attach_light(lid, bolt, (0.0, 0.0));
         }
         let vis = c.get_game_object(bolt).is_some_and(|o| o.visible);
-        c.set_light_enabled(lid, vis);
+        c.set_light_enabled(lid, vis && lit_here);
     }
 
     // No per-node lights. There used to be one per live hook, always on,
