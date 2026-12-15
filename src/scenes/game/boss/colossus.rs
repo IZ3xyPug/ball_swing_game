@@ -297,7 +297,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.visible = false;
         }
         if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
-            let sc = c.virtual_scale();
+            let sc = c.base_scale();
             if let Some(obj) = c.get_game_object_mut("boss_name_text") {
                 obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                     name, &font, 42.0 * sc, Color(200, 60, 220, 255), 1000.0 * sc,

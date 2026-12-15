@@ -399,9 +399,15 @@ pub fn capture_menu(dir: &str) {
         // Lay out every tick, as a window does: sizes come from the last
         // layout, so laying out only on the frames shot left a fast-moving
         // camera's frames drawn at a stale scale.
+        // A shot of another shape (`HEADLESS_SHOT_W`/`_H`) lays out at it every tick too, so the
+        // game reads the window it is shot in (the backdrop's reach past a 16:9 canvas).
         {
             use prism::drawable::Drawable;
-            let screen = (VW, VH);
+            let shot = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
+            let screen = match (shot("HEADLESS_SHOT_W"), shot("HEADLESS_SHOT_H")) {
+                (Some(w), Some(h)) => (w, h),
+                _ => (VW, VH),
+            };
             let req = canvas.request_size();
             let _ = canvas.build(screen, req);
         }

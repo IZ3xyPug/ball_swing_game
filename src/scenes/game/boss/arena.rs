@@ -398,7 +398,7 @@ pub(crate) fn tick_boss_zone_entry(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         // did so once it appeared: the whole entry stasis showed the bar with
         // no name under it, or in a boss rush the LAST boss's name.
         if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
-            let sc = c.virtual_scale();
+            let sc = c.base_scale();
             let (r, g, b) = boss_accent(kind);
             if let Some(obj) = c.get_game_object_mut("boss_name_text") {
                 obj.set_drawable(Box::new(crate::objects::ui_text_spec(
@@ -785,7 +785,7 @@ pub(crate) fn enter_boss_stasis(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     // Show a prompt telling the player to tether to begin.
     if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
-        let scale = c.virtual_scale();
+        let scale = c.base_scale();
         if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
             obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                 "TETHER TO A NODE TO BEGIN",
@@ -1040,7 +1040,7 @@ pub(crate) fn finish_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     enter_boss_stasis(c, st);
     let boss_name = st.lock().unwrap().boss_kind.name();
     if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
-        let scale = c.virtual_scale();
+        let scale = c.base_scale();
         if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
             obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                 &format!("CONGRATULATIONS! You defeated {boss_name}!  +{META_BOSS_REWARD} META"),

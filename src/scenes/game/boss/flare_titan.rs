@@ -268,7 +268,7 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             obj.visible = false;
         }
         if let Ok(font) = Font::from_bytes(include_bytes!("../../../../assets/font.ttf")) {
-            let sc = c.virtual_scale();
+            let sc = c.base_scale();
             if let Some(obj) = c.get_game_object_mut("boss_name_text") {
                 obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                     name, &font, 42.0 * sc, Color(TITAN_SRGB.0, TITAN_SRGB.1, TITAN_SRGB.2, 255), 1000.0 * sc,

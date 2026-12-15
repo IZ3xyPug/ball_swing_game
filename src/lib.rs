@@ -23,6 +23,7 @@ pub(crate) mod transition;
 pub(crate) mod ui_sfx;
 pub(crate) mod leaderboard;
 pub(crate) mod sky;
+pub(crate) mod screen_reach;
 mod scenes;
 mod shop;
 mod shop_demos;

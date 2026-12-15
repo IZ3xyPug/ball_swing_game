@@ -2519,14 +2519,16 @@ pub fn sky_scale(camera_zoom: f32) -> f32 {
 /// the screen's width. It is placed so the horizon glow sits exactly where it
 /// always has on screen at normal zoom; the extra reaches off the top and
 /// bottom. Zooming out shrinks it about the camera's zoom anchor. Flipped, the
-/// whole thing is mirrored top to bottom.
-pub fn sky_rect(s: f32, flipped: bool) -> (f32, f32, f32, f32) {
+/// whole thing is mirrored top to bottom. `view_w` is the window's width in
+/// virtual units (`ScreenReach`): a screen wider than 16:9 gets the sky drawn
+/// bigger, so it still covers past both sides of the canvas.
+pub fn sky_rect(s: f32, flipped: bool, view_w: f32) -> (f32, f32, f32, f32) {
     const OVERSCAN: f32 = 200.0;
     const BG_RAISE: f32 = 150.0;
     // The old normal-zoom rect was (VW + 400) x (VH + 150) with its top at
     // -150; `k` enlarges it evenly so it still covers at the deepest zoom-out.
     let s_min = sky_scale(SKY_ZOOM_FLOOR);
-    let k = (VW / ((VW + OVERSCAN * 2.0) * s_min)).max(1.0) * 1.01;
+    let k = (view_w.max(VW) / ((VW + OVERSCAN * 2.0) * s_min)).max(1.0) * 1.01;
     let (w0, h0) = ((VW + OVERSCAN * 2.0) * k, (VH + BG_RAISE) * k);
     // The horizon (the split in `composite_starfield_gradient`, 56% down the
     // image) where the old rect put it.
@@ -3869,25 +3871,29 @@ mod sky_tests {
     #[test]
     fn the_sky_zooms_out_evenly_and_never_shows_its_edges() {
         let s_min = sky_scale(SKY_ZOOM_FLOOR);
-        for flipped in [false, true] {
-            for i in 0..=20 {
-                let s = 1.0 - (1.0 - s_min) * i as f32 / 20.0;
-                let (x, y, w, h) = sky_rect(s, flipped);
-                assert!(x <= 0.0 && x + w >= VW, "sides show at s={s}: x={x} w={w}");
-                if flipped {
-                    assert!(y <= 0.0, "top edge shows (flipped) at s={s}: y={y}");
-                } else {
-                    assert!(y + h >= VH, "bottom edge shows at s={s}: bottom={}", y + h);
+        // 16:9, a 20:9 phone and a 24:9 screen: the last two show past the canvas's sides.
+        for view_w in [VW, VH * 20.0 / 9.0, VH * 24.0 / 9.0] {
+            let side = (view_w - VW) * 0.5;
+            for flipped in [false, true] {
+                for i in 0..=20 {
+                    let s = 1.0 - (1.0 - s_min) * i as f32 / 20.0;
+                    let (x, y, w, h) = sky_rect(s, flipped, view_w);
+                    assert!(x <= -side && x + w >= VW + side, "sides show at s={s}, view {view_w}: x={x} w={w}");
+                    if flipped {
+                        assert!(y <= 0.0, "top edge shows (flipped) at s={s}: y={y}");
+                    } else {
+                        assert!(y + h >= VH, "bottom edge shows at s={s}: bottom={}", y + h);
+                    }
+                    // Evenly: the image's own aspect, never stretched.
+                    let (w1, h1) = { let r = sky_rect(1.0, flipped, view_w); (r.2, r.3) };
+                    assert!(((w / h) - (w1 / h1)).abs() < 1e-3, "aspect changed at s={s}");
                 }
-                // Evenly: the image's own aspect, never stretched.
-                let (w1, h1) = { let r = sky_rect(1.0, flipped); (r.2, r.3) };
-                assert!(((w / h) - (w1 / h1)).abs() < 1e-3, "aspect changed at s={s}");
             }
+            // At normal zoom the horizon is where the old sky put it, on any screen.
+            let (_, y, _, h) = sky_rect(1.0, false, view_w);
+            let old = -150.0 + VH * 0.56 * (VH + 150.0) / VH;
+            assert!((y + VH * 0.56 * h / VH - old).abs() < 0.5);
         }
-        // At normal zoom the horizon is where the old sky put it.
-        let (_, y, _, h) = sky_rect(1.0, false);
-        let old = -150.0 + VH * 0.56 * (VH + 150.0) / VH;
-        assert!((y + VH * 0.56 * h / VH - old).abs() < 0.5);
         assert_eq!(sky_scale(1.0), 1.0);
         assert_eq!(sky_scale(0.1), s_min);
     }

@@ -6,6 +6,7 @@ use crate::images::*;
 use crate::objects::{ui_text_left_spec, ui_text_spec};
 use crate::scenes::game::helpers::{volume_value, set_volume_value, music_volume, ui_font, update_volume_labels};
 use crate::shop;
+use crate::screen_reach::SIDE_BLEED;
 
 const MENU_TRACKS: [&[u8]; 3] = [ASSET_MENU_BGM, ASSET_MENU_BGM_2, ASSET_MENU_BGM_3];
 
@@ -253,7 +254,7 @@ fn update_gameover_stats_text(
 fn init_gameover_countup(c: &mut Canvas, stats_object_id: &str, width: f32) {
     let Some(font) = ui_font() else { return; };
 
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     
     // SAFE retrieval: use get_var and match instead of panicking get_i32/get_f32
     c.set_var("go_count_distance", 0i32);
@@ -313,7 +314,7 @@ fn init_gameover_countup(c: &mut Canvas, stats_object_id: &str, width: f32) {
             stats_object_id,
             1000.0,
             &font,
-            canvas.virtual_scale(),
+            canvas.base_scale(),
             distance,
             score,
             coins,
@@ -393,15 +394,19 @@ fn bright_background_2(w: f32, h: f32) -> Image {
         //
         // The source GIF is nowhere near this detailed to begin with, so the
         // cap costs nothing visible on any display.
-        let scale = (MENU_BG_MAX_W / w).min(1.0);
+        // Framed as it always was, `VW + 800` wide; a wider quad (one reaching past a 20:9
+        // screen's sides) gets the photo's edges mirrored out to its width, so the middle
+        // of a 16:9 screen shows exactly what it did.
+        let framed_w = VW + 800.0;
+        let scale = (MENU_BG_MAX_W / framed_w).min(1.0);
         let (tw, th) = (
-            (w * scale).round().max(1.0) as u32,
+            (framed_w * scale).round().max(1.0) as u32,
             (h * scale).round().max(1.0) as u32,
         );
         let pixels = image::imageops::resize(
             &aurora_src, tw, th, image::imageops::FilterType::Triangle,
         );
-        Arc::new(pixels)
+        crate::screen_reach::WideArt::mirrored(&pixels, (w / framed_w).max(1.0))
     });
     Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: Arc::clone(arc), color: None }
 }
@@ -427,10 +432,10 @@ fn tutorial_apply_page(c: &mut Canvas, page: i32) {
         }
     }
 
-    // Scale by virtual_scale() so the text tracks the canvas size and stays
+    // Scale by base_scale() so the text tracks the canvas size and stays
     // aligned with the (already virtual-scale) tutorial boxes on any resize.
     if let Some(font) = ui_font() {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         if let Some(obj) = c.get_game_object_mut("tutorial_title_text") {
             obj.set_drawable(Box::new(ui_text_spec(
                 TITLES[page as usize],
@@ -466,11 +471,11 @@ fn tutorial_apply_page(c: &mut Canvas, page: i32) {
 
 pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
     let bg = GameObject::new_rect(ctx, "tutorial_bg".into(),
-        Some(bright_background_2(VW + 800.0, VH)),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(bright_background_2(VW + SIDE_BLEED * 2.0, VH)),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     let bg_tint = GameObject::new_rect(ctx, "tutorial_bg_tint".into(),
-        Some(scene_tint(VW + 800.0, VH, Color(40, 70, 130, 165))),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(scene_tint(VW + SIDE_BLEED * 2.0, VH, Color(40, 70, 130, 165))),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
 
     let mut scene = Scene::new("tutorial")
         .with_object("tutorial_bg", bg)
@@ -568,7 +573,10 @@ pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
             // `scenes::game::tutorial`).
             canvas.set_var(crate::scenes::game::tutorial::TUTORIAL_PENDING_VAR, true);
             canvas.set_var("boss_mode_active", false);
-            canvas.set_var("game_intro_t", crate::constants::GAME_INTRO_TICKS);
+            // No zoomed-in opening: it continues the menu's dive into the cat, and no dive
+            // comes before the tutorial. Left set, it waited through the title prompt and
+            // fired on launch, a 2.6x close-up of the ball before the first lesson.
+            canvas.set_var("game_intro_t", 0i32);
             canvas.load_scene("game");
             return;
             let cam = Camera::new((VW, VH), (VW, VH));
@@ -580,7 +588,7 @@ pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
             if !matches!(canvas.get_var("tutorial_update_registered"), Some(Value::Bool(true))) {
                 canvas.on_update(|c| {
                     if !c.is_scene("tutorial") { return; }
-                    let cur_scale = c.virtual_scale();
+                    let cur_scale = c.base_scale();
                     let last_scale = match c.get_var("tutorial_text_last_scale") { Some(Value::F32(v)) => v, _ => -1.0 };
                     if (last_scale - cur_scale).abs() >= 0.0001 {
                         c.set_var("tutorial_text_last_scale", cur_scale);
@@ -657,12 +665,12 @@ pub fn select_profile_and_continue(canvas: &mut Canvas, idx: usize) {
 
 /// Apply the profile title + slot labels using the canvas's current virtual
 /// scale. Called on enter AND re-applied every frame while `profile_text_dirty`
-/// is set, because at boot the canvas isn't sized yet — `virtual_scale()` returns
+/// is set, because at boot the canvas isn't sized yet — `base_scale()` returns
 /// 1.0 on the first on_enter, which makes the labels render far too large and
 /// misaligned. Re-applying after layout has sized the canvas fixes the layout.
 pub(crate) fn apply_profile_text(canvas: &mut Canvas) {
     let Some(font) = ui_font() else { return; };
-    let s = canvas.virtual_scale();
+    let s = canvas.base_scale();
     let profiles = crate::profile::all_profiles();
     for i in 0..crate::profile::SLOT_COUNT {
         let p = profiles.get(i).cloned().unwrap_or_default();
@@ -705,7 +713,7 @@ fn update_profile_delete_confirm(canvas: &mut Canvas) {
     }
     if !show { return; }
     let Some(font) = ui_font() else { return; };
-    let s = canvas.virtual_scale();
+    let s = canvas.base_scale();
     let (name, meta) = {
         let profiles = crate::profile::all_profiles();
         let p = profiles.get(pending as usize).cloned().unwrap_or_default();
@@ -772,8 +780,8 @@ pub fn build_profile_scene(ctx: &mut Context) -> Scene {
     let confirm_h = 460.0;
     // Full-screen dim backdrop so the dialog clearly sits on top.
     let mut dim = GameObject::new_rect(ctx, "profile_delete_dim".into(),
-        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW + 800.0, VH), 0.0), image: solid(4, 2, 14, 170).into(), color: None }),
-        (VW + 800.0, VH), (-400.0, 0.0),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW + SIDE_BLEED * 2.0, VH), 0.0), image: solid(4, 2, 14, 170).into(), color: None }),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0),
         vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
     dim.layer = 29;
     let mut confirm_bg = GameObject::new_rect(ctx, "profile_delete_panel".into(),
@@ -900,15 +908,15 @@ pub fn build_profile_scene(ctx: &mut Context) -> Scene {
         canvas.set_var("profile_text_dirty", true);
 
         // Re-apply labels once the canvas has been sized (fixes the boot scene,
-        // where virtual_scale() is still 1.0 when on_enter runs) or resized
-        // (the font size / width bake in virtual_scale() at set time, so they
+        // where base_scale() is still 1.0 when on_enter runs) or resized
+        // (the font size / width bake in base_scale() at set time, so they
         // must be re-applied when the scale changes to keep the labels aligned
         // with the virtual-coordinate bands). Tracks the last-applied scale in
         // a canvas var (no captured Cell) so it stays register-once safe.
         if !matches!(canvas.get_var("profile_text_update_registered"), Some(Value::Bool(true))) {
             canvas.on_update(move |c| {
                 if !c.is_scene("profile") { return; }
-                let s = c.virtual_scale();
+                let s = c.base_scale();
                 let dirty = matches!(c.get_var("profile_text_dirty"), Some(Value::Bool(true)));
                 let last = match c.get_var("profile_text_last_scale") {
                     Some(Value::F32(v)) => v,
@@ -1167,7 +1175,7 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                     // Re-apply menu text whenever the canvas scale changes
                     // (window resize), so labels stay aligned with their button
                     // hit-boxes. `menu_text_dirty` is also set on scene entry.
-                    let cur_scale = c.virtual_scale();
+                    let cur_scale = c.base_scale();
                     let last_scale = match c.get_var("menu_text_last_scale") { Some(Value::F32(v)) => v, _ => -1.0 };
                     if (last_scale - cur_scale).abs() >= 0.0001 {
                         c.set_var("menu_text_last_scale", cur_scale);
@@ -1195,7 +1203,7 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                                 c.set_var("fps_frames", 0i32);
                                 c.set_var("fps_last_ms", (now & 0x3fff_ffff) as i32);
                                 if let Some(font) = ui_font() {
-                                    let sc = c.virtual_scale();
+                                    let sc = c.base_scale();
                                     let msg = format!("{fps:.0} fps");
                                     if let Some(obj) = c.get_game_object_mut("menu_fps_text") {
                                         obj.set_drawable(Box::new(ui_text_spec(
@@ -1476,7 +1484,7 @@ fn ms_gfx_x(i: usize) -> f32 {
 fn ms_gfx_refresh(c: &mut Canvas) {
     let current = crate::graphics::quality();
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(o) = c.get_game_object_mut("ms_gfx_label") {
         o.set_drawable(Box::new(ui_text_spec("GRAPHICS", &font, 44.0 * s, Color(230, 222, 255, 255), MS_SLIDER_TRACK_W * s)));
     }
@@ -1496,7 +1504,7 @@ fn ms_gfx_refresh(c: &mut Canvas) {
 /// Draw the effect switches: lit gold when on.
 fn ms_fx_refresh(c: &mut Canvas) {
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(o) = c.get_game_object_mut("ms_fx_label") {
         o.set_drawable(Box::new(ui_text_spec("EFFECTS", &font, 44.0 * s, Color(230, 222, 255, 255), MS_SLIDER_TRACK_W * s)));
     }
@@ -1666,7 +1674,7 @@ pub fn build_menu_settings_scene(ctx: &mut Context) -> Scene {
             ms_position_slider_thumbs(canvas);
 
             // Mark labels dirty so the on_update tick renders them at the
-            // correct window scale (virtual_scale() is guaranteed correct
+            // correct window scale (base_scale() is guaranteed correct
             // inside on_update, unlike on_enter which may fire before the
             // first real build() pass sets actual_size).
             canvas.set_var("ms_text_dirty", true);
@@ -1678,7 +1686,7 @@ pub fn build_menu_settings_scene(ctx: &mut Context) -> Scene {
             set_page_back_label(canvas, "ms_back_text");
 
             // Register the on_update handler once.  It flushes ms_text_dirty
-            // on the first tick after scene load — when virtual_scale() is
+            // on the first tick after scene load — when base_scale() is
             // guaranteed to reflect the real window dimensions.
             let ms_update_registered = matches!(
                 canvas.get_var("ms_update_registered"),
@@ -1805,7 +1813,7 @@ struct GameoverTheme {
 fn gameover_on_enter_common(canvas: &mut Canvas, pfx: &str) {
     canvas.set_camera(Camera::new((VW, VH), (VW, VH)));
     let Some(font) = ui_font() else { return; };
-    let s = canvas.virtual_scale();
+    let s = canvas.base_scale();
     let dist_fill = (canvas.get_f32("last_distance") / 40000.0).clamp(0.0, 1.0);
     if let Some(obj) = canvas.get_game_object_mut(&format!("{pfx}_dist_bar")) {
         obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (600.0, 44.0), 0.0), image: bar_img(600, 44, dist_fill, 80, 220, 160).into(), color: None });
@@ -1825,11 +1833,11 @@ fn build_gameover_scene_generic(
 ) -> Scene {
     let pfx = t.pfx;
     let bg = GameObject::new_rect(ctx, format!("{pfx}_bg").into(),
-        Some(bright_background_2(VW + 800.0, VH)),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(bright_background_2(VW + SIDE_BLEED * 2.0, VH)),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     let bg_tint = GameObject::new_rect(ctx, format!("{pfx}_bg_tint").into(),
-        Some(scene_tint(VW + 800.0, VH, t.tint)),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(scene_tint(VW + SIDE_BLEED * 2.0, VH, t.tint)),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     let title = {
         let (w, h) = (t.title_w, 230u32);
         let mut img = image::RgbaImage::new(w, h);
@@ -1917,7 +1925,7 @@ pub fn build_gameover_scene(ctx: &mut Context) -> Scene {
             let died_to_oxygen = matches!(canvas.get_var("died_to_oxygen"), Some(Value::Bool(true)));
             gameover_on_enter_common(canvas, "go");
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 let title = if died_to_oxygen { "YOU RAN OUT OF OXYGEN" } else { "YOU FELL" };
                 let size  = if died_to_oxygen { 50.0 } else { 58.0 };
                 if let Some(obj) = canvas.get_game_object_mut("go_title_text") {
@@ -1943,7 +1951,7 @@ pub fn build_gameover_sun_scene(ctx: &mut Context) -> Scene {
         |canvas| {
             gameover_on_enter_common(canvas, "sun_go");
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 if let Some(obj) = canvas.get_game_object_mut("sun_go_title_text") {
                     obj.set_drawable(Box::new(ui_text_spec("YOU FLEW TOO CLOSE TO THE SUN", &font, 48.0 * s, Color(0,0,0,255), 1900.0 * s)));
                 }
@@ -1966,7 +1974,7 @@ pub fn build_gameover_oxygen_scene(ctx: &mut Context) -> Scene {
         |canvas| {
             gameover_on_enter_common(canvas, "oxy_go");
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 if let Some(obj) = canvas.get_game_object_mut("oxy_go_title_text") {
                     obj.set_drawable(Box::new(ui_text_spec("YOU RAN OUT OF OXYGEN", &font, 52.0 * s, Color(0,0,0,255), 1700.0 * s)));
                 }
@@ -2015,7 +2023,7 @@ fn ach_scroll_by(c: &mut Canvas, delta: f32) {
 /// Redraw card `i`'s words at opacity `a` (0..1).
 fn ach_draw_card_text(c: &mut Canvas, i: usize, a: f32) {
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     let all = crate::achievements::page_rows();
     let Some(&(_, title, desc, tier)) = all.get(i) else { return };
     let done = c.get_bool(&format!("ach_done_{i}"));
@@ -2212,7 +2220,7 @@ pub fn build_achievements_scene(ctx: &mut Context) -> Scene {
             let rows = crate::achievements::page_rows();
             let live = crate::achievements::ACHIEVEMENTS.len();
             let got = crate::achievements::ACHIEVEMENTS.iter().filter(|a| earned.iter().any(|e| e == a.id)).count();
-            if let (Some(font), s) = (ui_font(), canvas.virtual_scale()) {
+            if let (Some(font), s) = (ui_font(), canvas.base_scale()) {
                 if let Some(o) = canvas.get_game_object_mut("ach_progress") {
                     o.set_drawable(Box::new(ui_text_spec(&format!("{got} / {live} EARNED"), &font, 34.0 * s,
                         Color(215, 205, 255, 230), 1200.0 * s)));
@@ -2319,7 +2327,7 @@ fn stats_rows() -> [Vec<(&'static str, String)>; 4] {
 /// Every page's back pill reads the same.
 fn set_page_back_label(c: &mut Canvas, id: &str) {
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(obj) = c.get_game_object_mut(id) {
         obj.set_drawable(Box::new(ui_text_spec(crate::menu_look::PAGE_BACK_LABEL, &font, 32.0 * s,
             Color(230, 222, 255, 255), crate::menu_look::PAGE_BACK_SIZE.0 * s)));
@@ -2375,7 +2383,7 @@ pub fn build_stats_scene(ctx: &mut Context) -> Scene {
             crate::menu_look::register_page_tick(canvas);
             set_page_back_label(canvas, "stats_back_text");
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 let f = crate::objects::shared_font(&font);
                 let w = (STATS_CARD.0 - STATS_PAD * 2.0) * s;
                 let line = Some(STATS_ROW_H * s);
@@ -2469,7 +2477,7 @@ pub fn build_leaderboard_scene(ctx: &mut Context) -> Scene {
                 crate::leaderboard::display_name(&p.name, crate::profile::active_index())
             };
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 let f = crate::objects::shared_font(&font);
                 let line = Some(LB_ROW_H * s);
                 for (i, (mode, title, accent)) in LB_MODES.iter().enumerate() {
@@ -2565,7 +2573,7 @@ pub fn build_credits_scene(ctx: &mut Context) -> Scene {
             crate::menu_look::register_page_tick(canvas);
             set_page_back_label(canvas, "credits_back_text");
             if let Some(font) = ui_font() {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 let f = crate::objects::shared_font(&font);
                 let mut spans = Vec::new();
                 for (k, (role, names)) in CREDITS.iter().enumerate() {
@@ -2613,7 +2621,7 @@ fn daily_tile_x(i: usize) -> f32 {
 
 fn daily_text(c: &mut Canvas, id: &str, text: &str, size: f32, col: Color, width: f32) {
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(obj) = c.get_game_object_mut(id) {
         obj.set_drawable(Box::new(ui_text_spec(text, &font, size * s, col, width * s)));
         obj.visible = true;
@@ -2776,7 +2784,8 @@ pub fn build_daily_reward_scene(ctx: &mut Context) -> Scene {
             c.set_var(crate::daily::DAILY_PENDING_VAR, true);
             crate::mode::set_mode(c, crate::mode::GameMode::Normal);
             c.set_var("boss_mode_active", false);
-            c.set_var("game_intro_t", crate::constants::GAME_INTRO_TICKS);
+            // No dive into the cat comes before a daily run, so no zoomed-in opening either.
+            c.set_var("game_intro_t", 0i32);
             c.load_scene("game");
         });
         // Test hook: `DAILY_CLAIM=1` claims on entry, to film the page after.
@@ -2835,7 +2844,7 @@ pub fn boss_order_row(i: usize) -> (f32, f32) {
 
 fn boss_order_refresh(canvas: &mut Canvas) {
     let Some(font) = ui_font() else { return; };
-    let sc = canvas.virtual_scale();
+    let sc = canvas.base_scale();
     let picks = boss_order_picks().lock().unwrap().clone();
 
     // Left: the roster, one label per button. A name already assigned is dimmed
@@ -2894,11 +2903,11 @@ fn boss_order_refresh(canvas: &mut Canvas) {
 
 pub fn build_boss_order_scene(ctx: &mut Context) -> Scene {
     let bg = GameObject::new_rect(ctx, "bo_bg".into(),
-        Some(bright_background_2(VW + 800.0, VH)),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(bright_background_2(VW + SIDE_BLEED * 2.0, VH)),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     let bg_tint = GameObject::new_rect(ctx, "bo_bg_tint".into(),
-        Some(scene_tint(VW + 800.0, VH, Color(90, 40, 60, 170))),
-        (VW + 800.0, VH), (-400.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
+        Some(scene_tint(VW + SIDE_BLEED * 2.0, VH, Color(90, 40, 60, 170))),
+        (VW + SIDE_BLEED * 2.0, VH), (-SIDE_BLEED, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
 
     let button = |ctx: &mut Context, id: &str, x: f32, y: f32, w: u32, h: u32, tint: [u8; 3]| {
         let mut img = image::RgbaImage::new(w, h);
@@ -3005,7 +3014,7 @@ pub fn build_boss_order_scene(ctx: &mut Context) -> Scene {
             }
 
             if let Some(font) = ui_font() {
-                let sc = canvas.virtual_scale();
+                let sc = canvas.base_scale();
                 let label = |canvas: &mut Canvas, id: &str, text: &str, size: f32, colour: Color, w: f32| {
                     if let Some(obj) = canvas.get_game_object_mut(id) {
                         obj.set_drawable(Box::new(ui_text_spec(text, &font, size * sc, colour, w * sc)));

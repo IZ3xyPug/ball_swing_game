@@ -346,7 +346,7 @@ pub fn tick_nebula(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut NebulaTick) {
     // when the strength visibly changes.
     if show {
         let s_min = sky_scale(SKY_ZOOM_FLOOR);
-        let climbed = ((1.0 - sx / (sky_rect(1.0, flipped).2 / VW)) / (1.0 - s_min).max(1e-3)).clamp(0.0, 1.0);
+        let climbed = ((1.0 - sx / (sky_rect(1.0, flipped, crate::screen_reach::ScreenReach::of(c).view_w).2 / VW)) / (1.0 - s_min).max(1e-3)).clamp(0.0, 1.0);
         let strength = NEBULA_LOW_ALPHA + (1.0 - NEBULA_LOW_ALPHA) * climbed * climbed.sqrt();
         // LIVING NEBULA breathes: the nebula and its mirrored layer swell in
         // turn, so the clouds seem to shift shape.

@@ -586,7 +586,7 @@ fn drive_banner(c: &mut Canvas, rise: f32) {
     };
 
     let unchanged = matches!(c.get_var("eclipse_banner_text"), Some(Value::Str(ref s)) if s == text);
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     if let Some(obj) = c.get_game_object_mut("eclipse_banner") {
         obj.visible = true;
     } else {
