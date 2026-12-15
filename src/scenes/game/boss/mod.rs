@@ -31,6 +31,7 @@ pub(crate) mod sun_devourer;
 pub(crate) mod phase_cine;
 pub(crate) mod colossus_finale;
 pub(crate) mod fx_kit;
+pub(crate) mod gpu_fx;
 pub(crate) mod colossus_fx;
 pub(crate) mod colossus_sfx;
 pub(crate) mod boss_sfx;
