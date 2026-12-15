@@ -1,7 +1,7 @@
 pub mod helpers;
 pub(crate) mod bootstrap;
 pub mod events;
-mod physics;
+pub(crate) mod physics;
 mod spawning;
 mod culling;
 mod collision;
@@ -22,6 +22,7 @@ pub(crate) mod boss;
 mod hearts;
 mod second_wind_pop;
 pub(crate) mod mystic_trail;
+pub(crate) mod post_step;
 mod solar;
 mod eclipse;
 /// The eclipse's darkness curve, for the tests.

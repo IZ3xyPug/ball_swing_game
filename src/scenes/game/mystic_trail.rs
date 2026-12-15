@@ -4,15 +4,13 @@
 //! An emitter can only follow an object, so each strand follows an invisible
 //! guide moved every frame to the cat's position plus a swing across its
 //! direction of travel (opposite for the two), and draws a ribbon behind it.
+//! The game moves them after the physics step (`post_step`).
 
 use quartz::*;
-use std::sync::{Arc, Mutex};
-
-use crate::state::*;
 
 pub const GUIDES: [&str; 2] = ["mystic_guide_a", "mystic_guide_b"];
 pub const STRANDS: [&str; 2] = ["player_trail_mystic_a", "player_trail_mystic_b"];
-const VAR: &str = "mystic_trail_on";
+pub(crate) const VAR: &str = "mystic_trail_on";
 /// How far each strand swings from the path, and how fast it twists.
 const AMP: f32 = 34.0;
 const TWIST: f32 = 0.32;
@@ -62,13 +60,4 @@ pub fn weave(c: &mut Canvas, guides: [&str; 2], t: i32, p: (f32, f32), v: (f32, 
             o.momentum = (0.0, 0.0);
         }
     }
-}
-
-/// Every game frame: the guides weave round the cat.
-pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    if !matches!(c.get_var(VAR), Some(Value::Bool(true))) { return; }
-    let (px, py, vx, vy) = { let s = st.lock().unwrap(); (s.px, s.py, s.vx, s.vy) };
-    let t = c.get_i32("mystic_trail_t") + 1;
-    c.set_var("mystic_trail_t", t);
-    weave(c, GUIDES, t, (px, py), (vx, vy));
 }

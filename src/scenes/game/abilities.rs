@@ -64,6 +64,8 @@ const FILL: &str = "ab_fill";
 const ICON: &str = "ab_icon";
 const COUNT: &str = "ab_count";
 const AIM: &str = "ab_aim";
+/// Set by the tick for the post-step aim line: 0 nothing to draw, 1 hide it, 2 Omni's aim.
+const AIM_DUE: &str = "ab_aim_due";
 const HINT: &str = "ab_hint";
 
 /// Whether the button is live (an ability equipped, in a run).
@@ -209,7 +211,7 @@ fn ensure_hud(c: &mut Canvas) {
         hud_quad(FILL, (d, d), fill_img(0, false), 9_501),
         hud_quad(ICON, (d, d), icon_img(0), 9_502),
         count,
-        hud_quad(AIM, (12.0, 12.0), AbilityTouch::aim_px(), 9_499),
+        AbilityTouch::aim_line(),
         hint,
     ]);
 }
@@ -269,7 +271,12 @@ pub fn fire(c: &mut Canvas, st: &Arc<Mutex<State>>, aim: Option<(f32, f32)>) -> 
     c.set_var("ab_overdrive_mult", lift);
     if let Some(o) = c.get_game_object_mut("player") { o.momentum = (nvx, nvy); }
     // Feedback: a burst ring at the player, a small kick, the button flashes.
-    let at = { let s = st.lock().unwrap(); (s.px, s.py) };
+    // The ring starts where the ball is drawn (the step's end), not at
+    // `State`'s copy from before the last step.
+    let at = c.get_game_object("player").map_or_else(
+        || { let s = st.lock().unwrap(); (s.px, s.py) },
+        |o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5),
+    );
     crate::scenes::game::boss::common::spawn_fx_ring(c, st, at, PLAYER_R * 6.0, colour, false);
     if let Some(cam) = c.camera_mut() {
         cam.shake(14.0, 0.15);
@@ -426,7 +433,8 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
     }
-    AbilityTouch::draw_aim(c, kind == AB_OMNI);
+    // Drawn after the physics step, at the ball where the frame draws it (`post_step`).
+    c.set_var(AIM_DUE, if kind == AB_OMNI { 2i32 } else { 1i32 });
 }
 
 /// The ability on a touch screen: what a thumb on the left half does, and the
@@ -475,25 +483,42 @@ impl AbilityTouch {
         PX.get_or_init(|| Arc::new(image::RgbaImage::from_pixel(1, 1, image::Rgba([230, 210, 255, 220])))).clone()
     }
 
+    /// Omni's aim line: in the world, so the frame draws it with the ball (a
+    /// screen quad placed from the ball sat a camera step off it), above
+    /// everything else in the world.
+    fn aim_line() -> GameObject {
+        let mut line = GameObject::build(AIM).size(12.0, 12.0)
+            .image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (12.0, 12.0), 0.0), image: Self::aim_px(), color: None })
+            .layer(9_499)
+            .finish();
+        line.visible = false;
+        line.unlit = true;
+        line
+    }
+
     /// Omni's aim as a line out of the cat, the way it will fly: the thumb
     /// itself is off on the left, under the player's own hand. Hidden inside
-    /// the dead zone, where a lift spends nothing.
-    fn draw_aim(canvas: &mut Canvas, is_omni: bool) {
+    /// the dead zone, where a lift spends nothing. `cat` is the ball's centre
+    /// after the physics step; sizes are screen px, so they are divided by the zoom.
+    pub(crate) fn place_aim(canvas: &mut Canvas, cat: (f32, f32)) {
+        let due = canvas.get_i32(AIM_DUE);
+        if due == 0 { return; }
+        canvas.set_var(AIM_DUE, 0i32);
         let (dx, dy) = (canvas.get_f32("ab_aim_dx"), canvas.get_f32("ab_aim_dy"));
         let drag = dx.hypot(dy);
-        let cat = canvas.get_game_object("player").map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5));
-        let aimed = is_omni && canvas.get_bool("ab_aiming") && drag >= AimDrag::DEADZONE;
-        let cat = cat.filter(|_| aimed).map(|centre| canvas.world_to_screen(centre));
+        let aimed = due == 2 && canvas.get_bool("ab_aiming") && drag >= AimDrag::DEADZONE;
+        let zoom = canvas.camera().map_or(1.0, |cam| cam.zoom).max(0.01);
         let Some(line) = canvas.get_game_object_mut(AIM) else { return };
-        line.visible = cat.is_some();
-        let Some(cat) = cat else { return };
+        line.visible = aimed;
+        if !aimed { return; }
         let (ux, uy) = (dx / drag, dy / drag);
-        let length = (drag * 2.0).clamp(Self::AIM_MIN, Self::AIM_MAX);
-        let reach = Self::AIM_GAP + length * 0.5;
-        line.size = (length, Self::AIM_WIDTH);
-        line.position = (cat.0 + ux * reach - length * 0.5, cat.1 + uy * reach - Self::AIM_WIDTH * 0.5);
+        let length = (drag * 2.0).clamp(Self::AIM_MIN, Self::AIM_MAX) / zoom;
+        let width = Self::AIM_WIDTH / zoom;
+        let reach = Self::AIM_GAP / zoom + length * 0.5;
+        line.size = (length, width);
+        line.position = (cat.0 + ux * reach - length * 0.5, cat.1 + uy * reach - width * 0.5);
         line.rotation = uy.atan2(ux).to_degrees();
-        line.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (length, Self::AIM_WIDTH), 0.0), image: Self::aim_px(), color: None });
+        line.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (length, width), 0.0), image: Self::aim_px(), color: None });
     }
 
     /// Beside the button while the run waits to begin, on a touch screen only:

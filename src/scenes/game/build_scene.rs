@@ -1359,6 +1359,8 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 canvas.add_plugin(TerrainCollisionPlugin::new());
                 canvas.set_var("terrain_collision_registered", true);
             }
+            // After the terrain plugin, so it lays the cat's visuals where its push-out leaves it.
+            super::post_step::PostStep::install(canvas);
             // Pre-warm comet GIF + warning image OnceLocks in a background
             // thread so the first J-press has zero decode lag.
             spawning::CometAssets::preload();
@@ -2520,63 +2522,8 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 let mut aurora_tick = super::aurora::AuroraTick::default();
                 let mut scroll_init = false;
                 let mut prev_scroll_in_space: Option<bool> = None;
-                let mut prev_player_center: Option<(f32, f32)> = None;
                 let mut prev_warp_flash = false;
 
-                canvas.on_update(move |c: &mut Canvas| {
-                    if !c.is_scene("game") { return; }
-                    let (px, py, vx, vy) = if let Some(player) = c.get_game_object("player") {
-                        (
-                            player.position.0 + player.size.0 * 0.5,
-                            player.position.1 + player.size.1 * 0.5,
-                            player.momentum.0,
-                            player.momentum.1,
-                        )
-                    } else {
-                        return;
-                    };
-
-                    let speed = (vx * vx + vy * vy).sqrt();
-                    let Some(shield) = c.get_game_object_mut("airshield") else {
-                        return;
-                    };
-
-                    if speed < AIRSHIELD_SPEED_THRESHOLD {
-                        shield.visible = false;
-                        prev_player_center = Some((px, py));
-                        return;
-                    }
-
-                    // Direction source: post-crystalline net movement from solved
-                    // position delta this frame. Momentum is fallback only.
-                    let (mdx, mdy) = if let Some((lx, ly)) = prev_player_center {
-                        (px - lx, py - ly)
-                    } else {
-                        (vx, vy)
-                    };
-                    prev_player_center = Some((px, py));
-
-                    let motion_len = (mdx * mdx + mdy * mdy).sqrt();
-                    let (dx, dy) = if motion_len > 0.001 {
-                        (mdx / motion_len, mdy / motion_len)
-                    } else if speed > f32::EPSILON {
-                        (vx / speed, vy / speed)
-                    } else {
-                        (1.0, 0.0)
-                    };
-
-                    // Anchor the shield by its right-middle point (x=1.0, y=0.5),
-                    // then rotate so that point always lies in front of net motion.
-                    let ahead = PLAYER_R + AIRSHIELD_AHEAD_OFFSET;
-                    let ax = px + dx * ahead;
-                    let ay = py + dy * ahead;
-                    let cx = ax - dx * (shield.size.0 * 0.5);
-                    let cy = ay - dy * (shield.size.0 * 0.5);
-
-                    shield.position = (cx - shield.size.0 * 0.5, cy - shield.size.1 * 0.5);
-                    shield.rotation = dy.atan2(dx).to_degrees();
-                    shield.visible = true;
-                });
                 let tech_bounce_img = tech_bounce_static_img.clone();
                 let tech_bounce_img_flipped = tech_bounce_static_img_flipped.clone();
                 let tech_bounce_anim = tech_bounce_anim_frames.clone();
@@ -3214,23 +3161,6 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                         &tech_bounce_anim_flipped,
                     );
 
-                    // ── Coin magnet radius debug visual ──────────────────
-                    {
-                        let s = st.lock().unwrap();
-                        let (px, py, debug) =
-                            (s.px, s.py, s.magnet_debug);
-                        drop(s);
-                        if let Some(obj) =
-                            c.get_game_object_mut("coin_magnet_radius")
-                        {
-                            obj.position = (
-                                px - COIN_MAGNET_RADIUS,
-                                py - COIN_MAGNET_RADIUS,
-                            );
-                            obj.visible = debug;
-                        }
-                    }
-
                     // ── HUD ──────────────────────────────────────────────
                     hud_update::tick_hud(c, &st);
 
@@ -3355,7 +3285,6 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                     // ── Distant decor (planets, wrecks, the odd whale) ──
                     super::decor::tick_decor(c, &st);
                     super::hangar::tick(c, &st);
-                    super::mystic_trail::tick(c, &st);
                     super::space_zone::tick_vortex_fx(c, &st);
 
                     // ── Death check ──────────────────────────────────────

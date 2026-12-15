@@ -15,18 +15,18 @@ const ROPE_FX_SUPERSAMPLE: u32 = 1;
 const ROPE_LEN_QUANTUM_PX: u32 = 20;
 // How far the rope image extends past the hook center (away from player).
 // Enough to hide cleanly behind the hook sprite but not protrude past it.
-const ROPE_HOOK_PAD:   f32 = 62.0; // HOOK_R(38) + 24
-const ROPE_HOOK_PAD_MAX_BONUS: f32 = 27.0;
-// How far the rope image extends past the player center.
-// Must cover PLAYER_R + look-ahead motion at max swing speed.
-const ROPE_PLAYER_PAD: f32 = PLAYER_R + 35.0; // 75px
+pub(super) const ROPE_HOOK_PAD:   f32 = 62.0; // HOOK_R(38) + 24
+pub(super) const ROPE_HOOK_PAD_MAX_BONUS: f32 = 27.0;
+// How far the rope image extends past the player center: under the ball,
+// where the GIF's faded end is hidden.
+pub(crate) const ROPE_PLAYER_PAD: f32 = PLAYER_R + 35.0; // 75px
 
 fn quantize_len_px(len_px: u32) -> u32 {
     let q = ROPE_LEN_QUANTUM_PX.max(1);
     ((len_px + q / 2) / q) * q
 }
 
-fn rope_fx_frames() -> &'static Vec<Arc<image::RgbaImage>> {
+pub(super) fn rope_fx_frames() -> &'static Vec<Arc<image::RgbaImage>> {
     ROPE_FX_FRAMES.get_or_init(|| {
         let cursor = Cursor::new(include_bytes!("../../../assets/energy_hook_1.gif").as_slice());
         if let Ok(decoder) = image::codecs::gif::GifDecoder::new(cursor) {
@@ -46,7 +46,7 @@ fn rope_fx_frames() -> &'static Vec<Arc<image::RgbaImage>> {
 
 /// Builds the rope image from the GIF itself (no tiling), stretched along
 /// the GIF's vertical axis: width -> beam thickness, height -> rope length.
-fn rope_fx_image(
+pub(super) fn rope_fx_image(
     frame_idx: usize,
     rope_len_px: u32,
     beam_px: u32,
@@ -93,9 +93,11 @@ fn rope_fx_image(
 pub fn prewarm_rope_fx_cache(color_idx: usize) {
     let beam_px = ROPE_THICKNESS.round().max(2.0) as u32;
     let n_frames = rope_fx_frames().len();
-    const VEL_LOOK: f32 = 1.0;
     let min_draw = (ROPE_LEN_MIN + ROPE_PLAYER_PAD).max(1.0);
-    let max_draw = ROPE_LEN_MAX + ROPE_PLAYER_PAD + MOMENTUM_CAP * VEL_LOOK;
+    // One step of motion at the cap past the longest rope: a step carries the
+    // ball along the chord, a little outside the arc, before the next
+    // constraint pulls it back in, and the rope is drawn to it there.
+    let max_draw = ROPE_LEN_MAX + ROPE_PLAYER_PAD + MOMENTUM_CAP;
     let min_q = quantize_len_px(min_draw as u32 - ROPE_LEN_QUANTUM_PX);
     let max_q = quantize_len_px(max_draw as u32 + ROPE_LEN_QUANTUM_PX);
     let step  = ROPE_LEN_QUANTUM_PX.max(1);
@@ -125,8 +127,9 @@ pub fn read_player_from_engine(c: &mut Canvas, s: &mut State) {
 }
 
 /// Apply rope constraint when hooked. Modifies State velocity/position and
-/// updates the rope visual. Also sets engine gravity to 0 (tangential gravity
-/// is applied manually inside the constraint).
+/// shows the rope, which `post_step` lays after the physics step. Also sets
+/// engine gravity to 0 (tangential gravity is applied manually inside the
+/// constraint).
 pub fn tick_rope_constraint(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let mut s = st.lock().unwrap();
     if !s.hooked {
@@ -180,122 +183,16 @@ pub fn tick_rope_constraint(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     s.vx = tx * tangent_v;
     s.vy = ty * tangent_v;
 
-    // Update rope visual.
-    let (rdx, rdy, hx, hy) = (s.px - s.hook_x, s.py - s.hook_y, s.hook_x, s.hook_y);
-    let rope_tick = s.ticks;
-    let rope_vx = s.vx;
-    let rope_vy = s.vy;
     drop(s);
-
-    // Velocity look-ahead: the engine applies obj.momentum to obj.position AFTER
-    // on_update, so the rendered player is 1 frame ahead of state. Project the
-    // player end forward by that amount so the rope tracks the ball at high speed.
-    const VEL_LOOK: f32 = 1.0;
-    let vis_px = hx + rdx + rope_vx * VEL_LOOK;
-    let vis_py = hy + rdy + rope_vy * VEL_LOOK;
-    let vis_rdx = vis_px - hx;
-    let vis_rdy = vis_py - hy;
-    let vis_dist = (vis_rdx * vis_rdx + vis_rdy * vis_rdy).sqrt().max(1.0);
-    let unit_x = vis_rdx / vis_dist;
-    let unit_y = vis_rdy / vis_dist;
-    let rope_ang = vis_rdy.atan2(vis_rdx).to_degrees();
-
-    // Extend farther behind hook as reach approaches max so long grapples
-    // still visually touch the hook node without overextending short grabs.
-    let reach_t = ((vis_dist - ROPE_LEN_MIN) / (ROPE_LEN_MAX - ROPE_LEN_MIN).max(1.0)).clamp(0.0, 1.0);
-    let hook_pad = ROPE_HOOK_PAD + ROPE_HOOK_PAD_MAX_BONUS * reach_t;
-    let start_x = hx - unit_x * hook_pad;
-    let start_y = hy - unit_y * hook_pad;
-    let end_x = vis_px + unit_x * ROPE_PLAYER_PAD;
-    let end_y = vis_py + unit_y * ROPE_PLAYER_PAD;
-    let seg_dx = end_x - start_x;
-    let seg_dy = end_y - start_y;
-    let rope_draw_len = (seg_dx * seg_dx + seg_dy * seg_dy).sqrt().max(1.0);
-    let rope_mid_x = (start_x + end_x) * 0.5;
-    let rope_mid_y = (start_y + end_y) * 0.5;
-
-    let rope_beam = ROPE_THICKNESS.max(2.0);
-    let rope_beam_px = rope_beam.round().max(2.0) as u32;
-    let rope_len_px = rope_draw_len.round().max(1.0) as u32;
-    let frame_idx = ((rope_tick as usize) / 2) % rope_fx_frames().len().max(1);
-    let (rope_sel_idx, rope_rgb) = {
-        let idx = match c.get_var("player_rope_selected") {
-            Some(Value::I32(v)) => v.max(0) as usize,
-            _ => 0,
-        }
-        .min(SHOP_ROPE_COLORS.len() - 1);
-        (idx as u8, SHOP_ROPE_COLORS[idx])
-    };
-    // The rope's STYLE (bought in the shop), chosen apart from its colour.
-    let style_idx = match c.get_var("player_rope_style_selected") {
-        Some(Value::I32(v)) => v.max(0) as usize,
-        _ => 0,
-    }
-    .min(crate::cosmetics::ROPE_STYLES.len() - 1);
-    if style_idx == 0 {
-        // The classic energy rope: its own GIF, stretched end to end.
-        c.clear_effect("rope");
-        let rope_img = rope_fx_image(frame_idx, rope_len_px, rope_beam_px, rope_sel_idx, rope_rgb);
-        if let Some(rope_obj) = c.get_game_object_mut("rope") {
-            rope_obj.size = (rope_beam, rope_draw_len);
-            rope_obj.position = (rope_mid_x - rope_beam * 0.5, rope_mid_y - rope_draw_len * 0.5);
-            rope_obj.rotation = rope_ang + 90.0;
-            rope_obj.visible = true;
-            rope_obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (rope_beam, rope_draw_len), 0.0), image: rope_img, color: None });
-        }
-        return;
-    }
-    // A premium style: its tile repeated along the rope by the effect, so it
-    // looks right at any length. The quad's local y runs from the player end
-    // (0) to the hook end (1); anchoring the phase at the hook end keeps the
-    // pattern fixed to the hook while the drawn length breathes, and a
-    // rising phase runs it toward the ball.
-    let style = &crate::cosmetics::ROPE_STYLES[style_idx];
-    // No overshoot for a solid tile: the classic GIF fades out at its ends
-    // and needs the padding above to reach the node and the ball, but a
-    // premium tile is solid to its ends and the padding drew it past both.
-    // It runs from the node's rim to the ball's centre (the ball draws over
-    // the rope, so that end is hidden under it).
-    let start_x = hx + unit_x * HOOK_R * 0.85;
-    let start_y = hy + unit_y * HOOK_R * 0.85;
-    let (end_x, end_y) = (vis_px, vis_py);
-    let seg_dx = end_x - start_x;
-    let seg_dy = end_y - start_y;
-    let rope_draw_len = (seg_dx * seg_dx + seg_dy * seg_dy).sqrt().max(1.0);
-    let rope_mid_x = (start_x + end_x) * 0.5;
-    let rope_mid_y = (start_y + end_y) * 0.5;
-    let t = rope_tick as f32 / 60.0;
-    let frame = crate::cosmetics::rope_frame(style, t);
-    let rgb = crate::cosmetics::rope_tint(style_idx, rope_sel_idx as usize, rope_rgb);
-    let Some(tile) = crate::cosmetics::rope_tile(style_idx, frame, rgb) else { return };
-    // Widened (with the pattern's length) so no style reads thinner than
-    // the classic rope (`cosmetics::rope_beam_scale`).
-    let k = crate::cosmetics::rope_beam_scale(style_idx);
-    let beam = style.beam * k;
-    let reps = rope_draw_len / (style.cell_len() * k).max(1.0);
-    let phase = t * style.flow - reps;
+    // The rope is laid from the step's final positions (`PostStep::place_rope`).
     if let Some(rope_obj) = c.get_game_object_mut("rope") {
-        rope_obj.size = (beam, rope_draw_len);
-        rope_obj.position = (rope_mid_x - beam * 0.5, rope_mid_y - rope_draw_len * 0.5);
-        rope_obj.rotation = rope_ang + 90.0;
         rope_obj.visible = true;
-        rope_obj.set_image(Image { recolor: None,
-            shape: ShapeType::Rectangle(0.0, (beam, rope_draw_len), 0.0),
-            image: transparent_pixel(),
-            color: None,
-        });
     }
-    c.attach_effect(
-        "rope",
-        Effect::TiledStrip { image: tile, repeats: reps, phase, mirror: style.mirror, alpha: 1.0 },
-        EffectColor::WHITE,
-        (beam, rope_draw_len),
-    );
 }
 
 /// One shared transparent pixel for the rope's own image while an effect
 /// draws it (a fresh `Arc` per frame would be a texture upload per frame).
-fn transparent_pixel() -> Arc<image::RgbaImage> {
+pub(super) fn transparent_pixel() -> Arc<image::RgbaImage> {
     static PIXEL: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
     PIXEL.get_or_init(|| Arc::new(image::RgbaImage::new(1, 1))).clone()
 }
