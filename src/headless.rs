@@ -576,13 +576,80 @@ fn place_demo_ring(canvas: &mut Canvas) {
     }
 }
 
+thread_local! {
+    /// One renderer for every shot and timed frame of a run (made at the first one's size).
+    static RENDERER: std::cell::RefCell<Option<prism::canvas::HeadlessRenderer>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `HEADLESS_FRAME_LOG=<file>`: from `HEADLESS_SHOT_FROM` on, every frame is drawn through the
+/// real renderer (at `HEADLESS_SHOT_W`, else full size; nothing saved) and one line written:
+/// frame, tick ms, draw-list ms, render ms (prepare, submit and read back, so GPU work is
+/// waited for), the ambient, and how many of the game's lights are on. Readback is the same
+/// every frame, so a frame that switches lighting shows against its neighbours.
+struct FrameLog {
+    file: std::io::BufWriter<std::fs::File>,
+    from: u64,
+    light_ids: Vec<String>,
+}
+
+impl FrameLog {
+    fn from_env(from: u64) -> Option<Self> {
+        let path = std::env::var("HEADLESS_FRAME_LOG").ok()?;
+        let file = std::fs::File::create(&path).ok()?;
+        let mut light_ids: Vec<String> = ["__player_light", "eclipse_player_light", "boss_light"].map(String::from).to_vec();
+        light_ids.extend((0..8).map(|i| format!("eclipse_trail_light_{i}")));
+        light_ids.extend((0..32).map(|i| format!("eclipse_gwell_light_{i}")));
+        light_ids.extend((0..BOSS_BOLT_POOL_SIZE).map(|i| format!("boss_bolt_light_{i}")));
+        let mut log = Self { file: std::io::BufWriter::new(file), from, light_ids };
+        log.line(format_args!("frame tick_ms list_ms render_ms ambient_strength ambient_rgb lights_on"));
+        Some(log)
+    }
+
+    fn is_timing(&self, frame: u64) -> bool {
+        frame >= self.from
+    }
+
+    /// Draw the frame as the game would and time it: (draw-list ms, render ms).
+    fn render(canvas: &mut Canvas) -> (f64, f64) {
+        use prism::drawable::Drawable;
+        let screen = std::env::var("HEADLESS_SHOT_W").ok().and_then(|v| v.parse::<f32>().ok())
+            .map_or((crate::constants::VW, crate::constants::VH), |w| (w, (w * 9.0 / 16.0).round()));
+        let list_start = std::time::Instant::now();
+        let req = canvas.request_size();
+        let sized = canvas.build(screen, req);
+        let items = canvas.draw(&sized, (0.0, 0.0), (0.0, 0.0, screen.0, screen.1));
+        let list_ms = list_start.elapsed().as_secs_f64() * 1000.0;
+        let render_start = std::time::Instant::now();
+        RENDERER.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if slot.is_none() {
+                *slot = block_on(prism::canvas::HeadlessRenderer::new(screen.0 as u32, screen.1 as u32)).ok();
+            }
+            if let Some(renderer) = slot.as_mut() { renderer.render(items); }
+        });
+        (list_ms, render_start.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    fn write(&mut self, canvas: &Canvas, frame: u64, tick_ms: f64, drawn: (f64, f64)) {
+        let (strength, rgb) = canvas.ambient().map_or((1.0, (255, 255, 255)), |a| (a.strength, (a.color.0, a.color.1, a.color.2)));
+        let lights_on = self.light_ids.iter()
+            .filter(|id| canvas.get_light(id).is_some_and(|light| light.enabled && light.intensity > 0.0))
+            .count();
+        self.line(format_args!("{frame} {tick_ms:.3} {:.3} {:.3} {strength:.3} {},{},{} {lights_on}", drawn.0, drawn.1, rgb.0, rgb.1, rgb.2));
+    }
+
+    fn line(&mut self, text: std::fmt::Arguments) {
+        use std::io::Write;
+        if writeln!(self.file, "{text}").is_err() {
+            eprintln!("[FRAME_LOG] write failed");
+        }
+    }
+}
+
 fn shoot_frame(canvas: &mut Canvas, dir: &str, frame: u64) {
     place_demo_ring(canvas);
     use prism::drawable::Drawable;
-    thread_local! {
-        static RENDERER: std::cell::RefCell<Option<prism::canvas::HeadlessRenderer>> =
-            const { std::cell::RefCell::new(None) };
-    }
     // `HEADLESS_SHOT_W=<px>`: render straight at that width (16:9) instead of
     // 4K-then-halved — for filming clips, where 4K per frame is far too slow.
     let small = std::env::var("HEADLESS_SHOT_W").ok().and_then(|v| v.parse::<f32>().ok());
@@ -1349,6 +1416,7 @@ fn run_episode(max_frames: u64, boss_mode: bool, force_fall: bool, boss_warp: bo
         .max(1);
     // `HEADLESS_SHOT_FROM=<frame>`: no shots before it (film a window).
     let shot_from: u64 = std::env::var("HEADLESS_SHOT_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut frame_log = FrameLog::from_env(shot_from);
     let cine_at: Option<u64> = std::env::var("HEADLESS_PHASE_CINE").ok().and_then(|v| v.parse().ok());
     let ab_at: Option<u64> = std::env::var("HEADLESS_AB_AT").ok().and_then(|v| v.parse().ok());
     // `HEADLESS_KILL_AT=<frame>`: spend every heart then; `HEADLESS_DEATH_HOLD=
@@ -2002,8 +2070,12 @@ fn run_episode(max_frames: u64, boss_mode: bool, force_fall: bool, boss_warp: bo
         }
 
         // Run one engine frame.
+        let drawn = frame_log.as_ref().filter(|log| log.is_timing(frames)).map(|_| FrameLog::render(&mut canvas));
         let spike_t0 = std::time::Instant::now();
         OnEvent::on_event(&mut canvas, &mut ctx, &sized, Box::new(TickEvent) as Box<dyn Event>);
+        if let (Some(log), Some(drawn)) = (frame_log.as_mut(), drawn) {
+            log.write(&canvas, frames, spike_t0.elapsed().as_secs_f64() * 1000.0, drawn);
+        }
         // `HEADLESS_POS_LOG=<every>`: the player's position, prompt and pause state.
         if let Some(n) = std::env::var("HEADLESS_POS_LOG").ok().and_then(|v| v.parse::<u64>().ok()) {
             if frames % n.max(1) == 0 {
