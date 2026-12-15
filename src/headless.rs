@@ -50,6 +50,7 @@ use crate::menu::{
 use crate::scenes::game::build_game_scene;
 
 mod scene_changes;
+mod rope_gauge;
 pub use scene_changes::SceneChanges;
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -1445,6 +1446,8 @@ fn run_episode(max_frames: u64, boss_mode: bool, force_fall: bool, boss_warp: bo
     // `HEADLESS_SHOT_FROM=<frame>`: no shots before it (film a window).
     let shot_from: u64 = std::env::var("HEADLESS_SHOT_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut frame_log = FrameLog::from_env(shot_from);
+    let mut rope_gauge = rope_gauge::RopeGauge::from_env();
+    let catch_up = rope_gauge::CatchUp::from_env();
     let cine_at: Option<u64> = std::env::var("HEADLESS_PHASE_CINE").ok().and_then(|v| v.parse().ok());
     let ab_at: Option<u64> = std::env::var("HEADLESS_AB_AT").ok().and_then(|v| v.parse().ok());
     // `HEADLESS_KILL_AT=<frame>`: spend every heart then; `HEADLESS_DEATH_HOLD=
@@ -2100,7 +2103,16 @@ fn run_episode(max_frames: u64, boss_mode: bool, force_fall: bool, boss_warp: bo
         // Run one engine frame.
         let drawn = frame_log.as_ref().filter(|log| log.is_timing(frames)).map(|_| FrameLog::render(&mut canvas));
         let spike_t0 = std::time::Instant::now();
+        if let Some(extra) = catch_up.map(|c| c.extra_ticks(frames)).filter(|&n| n > 0) {
+            OnEvent::on_event(&mut canvas, &mut ctx, &sized, Box::new(prism::event::FrameTicksEvent { ticks: extra + 1 }) as Box<dyn Event>);
+            for _ in 0..extra {
+                OnEvent::on_event(&mut canvas, &mut ctx, &sized, Box::new(TickEvent) as Box<dyn Event>);
+            }
+        }
         OnEvent::on_event(&mut canvas, &mut ctx, &sized, Box::new(TickEvent) as Box<dyn Event>);
+        if let Some(line) = rope_gauge.as_mut().and_then(|g| g.sample(&canvas, frames)) {
+            eprintln!("{line}");
+        }
         if let (Some(log), Some(drawn)) = (frame_log.as_mut(), drawn) {
             log.write(&canvas, frames, spike_t0.elapsed().as_secs_f64() * 1000.0, drawn);
         }
@@ -2269,6 +2281,7 @@ fn run_episode(max_frames: u64, boss_mode: bool, force_fall: bool, boss_warp: bo
     let hearts_lost = get_i32_or(&canvas, "heart_losses", 0) as i64;
     let hearts_end = get_i32_or(&canvas, "hearts", MAX_HEARTS);
 
+    if let Some(gauge) = &rope_gauge { eprintln!("{}", gauge.report()); }
     EpisodeReport {
         frames,
         max_dist,
