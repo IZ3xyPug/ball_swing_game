@@ -454,5 +454,6 @@ fn update_dialogue_text(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let can_refill = hearts < max_hearts;
     let (t4, c4) = line(coins >= rfc && can_refill, format!("5)  Heart Refill (this run)  \u{2014}  {rfc} coins"));
     set_text(c, "upgrade_opt_4", &t4, c4);
-    set_text(c, "upgrade_opt_5", "6)  Close  (Esc)", (215, 230, 255, 255));
+    let close = if crate::constants::mobile_controls_enabled() { "6)  Close" } else { "6)  Close  (Esc)" };
+    set_text(c, "upgrade_opt_5", close, (215, 230, 255, 255));
 }

@@ -84,6 +84,11 @@ the same inputs hash identically, which makes A/B tests possible.
 - `HEADLESS_SHOP=<dir>`: screenshots of the shop screens;
   with `HEADLESS_SHOP_SEQ=<style>` it films that rope style's preview instead.
 - `QUARTZ_COUNT_ITEMS=1`: draw-item counts every 300 frames.
+- `BSG_TOUCH=1`: the touch scheme on a computer (a mouse is one finger), and in
+  the headless driver. With `HEADLESS_MENU=<dir> HEADLESS_SCENE=game`,
+  `HEADLESS_TOUCHES=<tick>:<finger>:<s|m|e>:<x>,<y>;...` puts fingers on the
+  screen as a phone does (by id, then as the one mouse) and prints a `touch:`
+  line each: held swing, charges, bar, aiming, abilities used.
 - Boss check modes print `*-check:` lines and step the fight: `MAGNETAR_CHECK`,
   `TITAN_CHECK`, `WEAVER_CHECK`; `*_REACH_CHECK` logs whether each damage
   window is reachable in time; `DEVOURER_GEN_CHECK`, `DEVOURER_DEBUG`.
@@ -428,6 +433,13 @@ To SEE an effect before it reaches a device:
 - **Text drifts off its boxes after a resize.** `ui_text_spec` bakes
   `virtual_scale()` in when the text is set, and at boot that value is still 1.0.
   Fix: re-apply text in an `on_update` whenever the scale changes.
+
+- **On a phone, using the ability let go of the swing.** The engine sends every
+  finger to the mouse callbacks as ONE pointer, so the ability thumb's press
+  and lift wrote `mouse_left_held` for the swing thumb too; and a finger's
+  moves arrive as mouse Scroll, never Moved, so a drag-aim saw no movement.
+  Fix: follow fingers by id with `Canvas::on_touch` (`touch_input.rs`); on a
+  touch screen the mouse callbacks must not touch the swing.
 
 ### Game logic, generation, pacing
 - **An expired buff stays in force.** Consumers read `player_buff` while only the

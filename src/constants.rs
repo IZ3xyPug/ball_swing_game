@@ -80,18 +80,25 @@ pub const START_HOLD_TICKS: i32 = 15;
 // No on-screen buttons. A permanent PAUSE button sitting in the corner of every
 // frame is a UI element the player reads past a thousand times to use once, and
 // it costs the fight's atmosphere the whole time it is there. The screen is
-// divided instead, and the rarely-used actions are gestures.
+// divided instead: the right half swings, the left half fires the equipped
+// ability (Omni Boost: drag to aim, lift to fire), a faint glyph pauses.
+// Each finger is followed by its own id (`scenes::game::touch_input`).
 //
 // Everything here is in VIRTUAL coordinates (0..VW, 0..VH), which is the space
 // the engine hands to input callbacks — see `Canvas::screen_to_virtual`.
 
 /// On for Android, and on the web when the page is played with a finger.
+/// `BSG_TOUCH=1` turns it on for a computer run or the headless driver, so the
+/// touch scheme can be tried with a mouse and filmed without a phone.
 #[inline]
 pub fn mobile_controls_enabled() -> bool {
     #[cfg(target_arch = "wasm32")]
     return crate::page::TouchScreen::is_primary();
     #[cfg(not(target_arch = "wasm32"))]
-    cfg!(target_os = "android")
+    {
+        static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        cfg!(target_os = "android") || *FORCED.get_or_init(|| std::env::var_os("BSG_TOUCH").is_some_and(|v| v != "0"))
+    }
 }
 
 /// The swing/tether half. Holding anywhere in it is the same as holding the

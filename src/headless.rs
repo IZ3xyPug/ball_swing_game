@@ -363,6 +363,7 @@ pub fn capture_menu(dir: &str) {
             if canvas.get_bool("start_prompt_active") { canvas.set_var("start_orbit_ticks", at); }
         }
         let tick0 = std::time::Instant::now();
+        TouchScript::play(&mut ctx, &mut canvas, &sized, i);
         // `HEADLESS_SPACE_AT=<tick>`: press (and hold) Space then.
         if std::env::var("HEADLESS_SPACE_AT").ok().and_then(|v| v.parse::<u64>().ok()) == Some(i) {
             send_key(&mut ctx, &mut canvas, &sized, KeyboardState::Pressed);
@@ -899,6 +900,59 @@ fn pick_best_target(o: &Obs) -> Option<(f32, f32)> {
 }
 
 // ── Input injection ───────────────────────────────────────────────────────────
+
+/// `HEADLESS_TOUCHES=<tick>:<finger>:<s|m|e>:<x>,<y>;...` (with `BSG_TOUCH=1`):
+/// fingers on the screen at those ticks, in virtual units, sent as a phone
+/// sends them: the finger by its id, then (down and up only) as the one mouse
+/// pointer. Each prints a `touch:` line with what the run made of it.
+struct TouchScript;
+
+impl TouchScript {
+    fn play(ctx: &mut prism::Context, canvas: &mut Canvas, sized: &SizedTree, tick: u64) {
+        let Ok(script) = std::env::var("HEADLESS_TOUCHES") else { return };
+        for step in script.split(';').filter_map(Self::parse).filter(|step| step.0 == tick) {
+            let (_, finger, phase, at) = step;
+            let touch = prism::event::TouchEvent { id: finger, phase, position: Some(at) };
+            OnEvent::on_event(canvas, ctx, sized, Box::new(touch) as Box<dyn Event>);
+            let pointer = match phase {
+                TouchPhase::Started => Some(prism::event::MouseState::Pressed),
+                TouchPhase::Ended | TouchPhase::Cancelled => Some(prism::event::MouseState::Released),
+                TouchPhase::Moved => None,
+            };
+            if let Some(state) = pointer {
+                let mouse = prism::event::MouseEvent { position: Some(at), state, button: prism::event::MouseButton::Left };
+                OnEvent::on_event(canvas, ctx, sized, Box::new(mouse) as Box<dyn Event>);
+            }
+            let momentum = canvas.get_game_object("player").map(|player| player.momentum);
+            println!(
+                "touch: t={tick} finger={finger} {phase:?} at=({:.0},{:.0}) held={} swinging={} prompt={} kind={} charges={} bar={:.2} aiming={} abilities_used={} momentum={momentum:?}",
+                at.0, at.1, canvas.get_bool("mouse_left_held"),
+                crate::scenes::game::touch_input::TouchInput::is_swinging(),
+                canvas.get_bool("start_prompt_active"), canvas.get_i32("ab_kind"), canvas.get_i32("ab_charges"),
+                canvas.get_f32("ab_bar"), canvas.get_bool("ab_aiming"), Self::abilities_used(),
+            );
+        }
+    }
+
+    fn parse(step: &str) -> Option<(u64, u64, TouchPhase, (f32, f32))> {
+        let mut parts = step.trim().split(':');
+        let tick = parts.next()?.parse().ok()?;
+        let finger = parts.next()?.parse().ok()?;
+        let phase = match parts.next()? {
+            "s" => TouchPhase::Started,
+            "m" => TouchPhase::Moved,
+            "e" => TouchPhase::Ended,
+            _ => return None,
+        };
+        let (x, y) = parts.next()?.split_once(',')?;
+        Some((tick, finger, phase, (x.parse().ok()?, y.parse().ok()?)))
+    }
+
+    fn abilities_used() -> u32 {
+        let run = crate::scenes::game::build_scene::run_state().lock().ok().and_then(|run| run.as_ref().cloned());
+        run.and_then(|st| st.lock().ok().map(|state| state.run_stats.abilities)).unwrap_or(0)
+    }
+}
 
 fn send_key(ctx: &mut prism::Context, c: &mut Canvas, sized: &SizedTree, state: KeyboardState) {
     let evt = KeyboardEvent {

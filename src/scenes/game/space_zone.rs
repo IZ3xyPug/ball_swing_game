@@ -534,7 +534,7 @@ fn enter_space(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             let scale = c.virtual_scale();
             if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
                 obj.set_drawable(Box::new(crate::objects::ui_text_spec(
-                    "HOLD SPACE TO EXPLORE",
+                    &format!("{} TO EXPLORE", super::touch_input::TouchInput::hold_words()),
                     &font,
                     52.0 * scale,
                     Color(235, 245, 255, 255),
@@ -684,7 +684,7 @@ pub fn exit_space(c: &mut Canvas, st: &Arc<Mutex<State>>, forced: bool) {
                 let scale = c.virtual_scale();
                 if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
                     obj.set_drawable(Box::new(crate::objects::ui_text_spec(
-                        "HOLD SPACE TO CONTINUE",
+                        &format!("{} TO CONTINUE", super::touch_input::TouchInput::hold_words()),
                         &font,
                         52.0 * scale,
                         Color(235, 245, 255, 255),

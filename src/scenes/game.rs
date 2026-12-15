@@ -29,6 +29,7 @@ mod eclipse;
 pub(crate) use eclipse::eclipse_curve;
 mod fx;
 pub(crate) mod abilities;
+pub(crate) mod touch_input;
 pub(crate) mod death_screen;
 mod seed_funds;
 mod upgrades;

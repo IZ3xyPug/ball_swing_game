@@ -54,7 +54,9 @@ decisions.
   - `std::fs` for saves -> `quartz::kept_files::KeptFiles`.
   The headless driver and tests are native-only and exempt.
 - Touch controls: `constants::mobile_controls_enabled()` is true on Android and
-  on a web page whose primary pointer is a finger (`page::TouchScreen`).
+  on a web page whose primary pointer is a finger (`page::TouchScreen`), or
+  with `BSG_TOUCH=1`. Right half swings, left half fires the ability, each
+  finger followed by its id (`scenes/game/touch_input.rs`).
 
 ## Working rules
 - Prove before you claim. Use tests for logic, and headless captures for anything

@@ -207,7 +207,8 @@ pub fn offer_boss_reward(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         o.visible = true;
     }
     text(c, "reward_title", "CHOOSE YOUR REWARD", 92.0, Color(255, 230, 150, 255), VW);
-    text(c, "reward_sub", "Press 1, 2 or 3, or tap a card", 36.0, Color(215, 205, 255, 230), VW);
+    let sub = if crate::constants::mobile_controls_enabled() { "Tap a card" } else { "Press 1, 2 or 3, or tap a card" };
+    text(c, "reward_sub", sub, 36.0, Color(215, 205, 255, 230), VW);
     for (i, p) in offer.iter().enumerate() {
         let (r, g, b) = p.rgb();
         if let Some(o) = c.get_game_object_mut(&format!("reward_card_{i}")) {

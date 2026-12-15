@@ -262,18 +262,10 @@ pub fn register_mouse_handlers(canvas: &mut Canvas) {
     if mouse_registered { return; }
     canvas.on_mouse_press(move |c, btn, pos| {
         if btn != MouseButton::Left { return; }
-        if mobile_controls_enabled() {
-            // `pos` is already VIRTUAL — the engine divides by the layout scale
-            // and subtracts the safe-area padding before calling us (see
-            // `Canvas::screen_to_virtual`). The previous version multiplied by
-            // the camera zoom on top of that, which is neither a screen->virtual
-            // conversion nor a virtual->world one, and put the touch somewhere
-            // that was only correct at zoom 1.
-            let held = !matches!(c.get_var("pause_menu_open"), Some(Value::Bool(true)))
-                && mobile_swing_zone_contains(pos.0, pos.1);
-            c.set_var("mouse_left_held", held);
-            return;
-        }
+        // On a touch screen each finger is followed by its own id
+        // (`touch_input`): this pointer is every finger at once, so a thumb
+        // lifting off the ability used to let go of the other thumb's swing.
+        if mobile_controls_enabled() { return; }
         // On a computer the mouse does not swing: SPACE swings, and a click
         // anywhere fires the equipped ability (`abilities::register_input`).
         // The one exception is the start screen, where HOLDING the mouse
@@ -286,9 +278,10 @@ pub fn register_mouse_handlers(canvas: &mut Canvas) {
         }
     });
     canvas.on_mouse_release(move |c, btn, _pos| {
-        if btn != MouseButton::Left { return; }
+        if btn != MouseButton::Left || mobile_controls_enabled() { return; }
         c.set_var("mouse_left_held", false);
     });
+    super::touch_input::TouchInput::register(canvas);
     canvas.set_var("mouse_left_held", false);
     canvas.set_var("game_mouse_registered", true);
 }

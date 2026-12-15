@@ -10,9 +10,10 @@
 //!   reverses). One use per rank, per run.
 //! * OMNI BOOST — a push in any direction you aim. One use per rank, per run.
 //!
-//! Fired with the ability button (bottom-left, above the pause control, on
-//! every platform) or E. Omni aims by dragging away from the button and
-//! letting go (a virtual stick), or toward the mouse cursor with E.
+//! On a computer a click anywhere (or E) fires it; Omni aims at the cursor.
+//! On a touch screen the whole left half is the ability (`touch_input`): a
+//! thumb landing there fires it, and Omni aims by dragging from wherever the
+//! thumb lands, firing as it lifts. The button bottom-left shows its state.
 //!
 //! Run state lives in canvas vars (`ab_*`), set by `start_run` at run start.
 
@@ -21,6 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::constants::*;
 use crate::state::*;
+use super::touch_input::{AbilityUse, AimDrag};
 
 /// Which ability is equipped this run (`ab_kind`).
 pub const AB_NONE: i32 = -1;
@@ -56,25 +58,13 @@ const OVERDRIVE_PER_RANK: f32 = 0.12;
 /// one more than their rank.
 const RECHARGE_S: f32 = 26.0;
 const RECHARGE_PER_RANK: f32 = 3.0;
-/// How far the stick must be dragged to count as aimed, screen px.
-const OMNI_DEADZONE: f32 = 50.0;
 
 const BTN: &str = "ab_btn";
 const FILL: &str = "ab_fill";
 const ICON: &str = "ab_icon";
 const COUNT: &str = "ab_count";
 const AIM: &str = "ab_aim";
-
-fn btn_centre() -> (f32, f32) {
-    (AB_BTN.0 + AB_BTN.2 * 0.5, AB_BTN.1 + AB_BTN.2 * 0.5)
-}
-
-/// Whether an unzoomed screen point is on the button.
-pub fn on_button(p: (f32, f32)) -> bool {
-    let (cx, cy) = btn_centre();
-    let r = AB_BTN.2 * 0.5 + 20.0;
-    (p.0 - cx).powi(2) + (p.1 - cy).powi(2) <= r * r
-}
+const HINT: &str = "ab_hint";
 
 /// Whether the button is live (an ability equipped, in a run).
 pub fn active(c: &Canvas) -> bool {
@@ -96,6 +86,8 @@ pub fn start_run(c: &mut Canvas) {
     c.set_var("ab_recharge", 0i32);
     c.set_var("ab_overdrive_ticks", 0i32);
     c.set_var("ab_aiming", false);
+    c.set_var("ab_aim_dx", 0.0f32);
+    c.set_var("ab_aim_dy", 0.0f32);
     c.set_var("ab_flash", 0i32);
     c.set_var("ab_last_fill", -1i32);
     c.set_var("ab_count_shown", -2i32);
@@ -213,12 +205,11 @@ fn ensure_hud(c: &mut Canvas) {
         .size(110.0, 60.0).layer(9_503).ignore_zoom().finish();
     count.visible = false;
     c.add_game_object(COUNT.into(), count);
-    let aim = solid_px([230, 210, 255, 220]);
-    c.add_game_object(AIM.into(), hud_quad(AIM, (12.0, 12.0), aim, 9_499));
-}
-
-fn solid_px(rgba: [u8; 4]) -> Arc<image::RgbaImage> {
-    Arc::new(image::RgbaImage::from_pixel(1, 1, image::Rgba(rgba)))
+    c.add_game_object(AIM.into(), hud_quad(AIM, (12.0, 12.0), AbilityTouch::aim_px(), 9_499));
+    let mut hint = GameObject::build(HINT).position(AB_BTN.0 + d + 36.0, AB_BTN.1 + d * 0.5 - 30.0)
+        .size(1200.0, 60.0).layer(9_503).ignore_zoom().finish();
+    hint.visible = false;
+    c.add_game_object(HINT.into(), hint);
 }
 
 // ── Firing ───────────────────────────────────────────────────────────────────
@@ -306,17 +297,16 @@ pub fn fire_from_key(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
 // ── Input: the button ────────────────────────────────────────────────────────
 
-/// Register the button's press/move/release once. Returns nothing; the game's
-/// own swing handler skips a press that lands on the button (`on_button`).
+/// Register the computer's click-to-fire once. Touch screens go through
+/// `touch_input`, which follows each finger by its id.
 pub fn register_input(canvas: &mut Canvas) {
     if canvas.get_bool("ab_input_registered") { return; }
     canvas.set_var("ab_input_registered", true);
-    canvas.on_mouse_press(|c, btn, pos| {
+    canvas.on_mouse_press(|c, btn, _pos| {
         // On a computer, a click anywhere (either button) fires the equipped
         // ability; the mouse no longer swings (SPACE does). Omni Boost aims
-        // from the cat toward the cursor, as the E key does. The button stays
-        // for touch screens. Not while a menu or a choice is up: those clicks
-        // are theirs.
+        // from the cat toward the cursor, as the E key does. Not while a menu
+        // or a choice is up: those clicks are theirs.
         if (btn == MouseButton::Left || btn == MouseButton::Right)
             && !crate::constants::mobile_controls_enabled() && active(c)
         {
@@ -324,43 +314,7 @@ pub fn register_input(canvas: &mut Canvas) {
             if let Some(st) = crate::scenes::game::build_scene::run_state().lock().unwrap().as_ref().cloned() {
                 fire_from_key(c, &st);
             }
-            return;
         }
-        if btn != MouseButton::Left || !active(c) { return; }
-        if matches!(c.get_var("pause_menu_open"), Some(Value::Bool(true))) { return; }
-        let p = c.input_to_unzoomed(pos);
-        if !on_button(p) { return; }
-        c.set_var("mouse_left_held", false);
-        if c.get_i32("ab_kind") == AB_OMNI {
-            if c.get_i32("ab_charges") > 0 {
-                c.set_var("ab_aiming", true);
-                c.set_var("ab_aim_x", p.0);
-                c.set_var("ab_aim_y", p.1);
-            }
-            return;
-        }
-        if let Some(st) = crate::scenes::game::build_scene::run_state().lock().unwrap().as_ref().cloned() {
-            fire(c, &st, None);
-        }
-    });
-    canvas.on_mouse_move(|c, pos| {
-        if !active(c) || !c.get_bool("ab_aiming") { return; }
-        let p = c.input_to_unzoomed(pos);
-        c.set_var("ab_aim_x", p.0);
-        c.set_var("ab_aim_y", p.1);
-    });
-    canvas.on_mouse_release(|c, _btn, pos| {
-        if !active(c) || !c.get_bool("ab_aiming") { return; }
-        c.set_var("ab_aiming", false);
-        let p = c.input_to_unzoomed(pos);
-        let (cx, cy) = btn_centre();
-        let aim = (p.0 - cx, p.1 - cy);
-        if (aim.0 * aim.0 + aim.1 * aim.1).sqrt() < OMNI_DEADZONE { return; }
-        if let Some(st) = crate::scenes::game::build_scene::run_state().lock().unwrap().as_ref().cloned() {
-            fire(c, &st, Some(aim));
-        }
-        // A press that started on the button must not leave the swing held.
-        c.set_var("mouse_left_held", false);
     });
 }
 
@@ -385,7 +339,7 @@ fn click_is_for_ui(c: &Canvas) -> bool {
 /// the canvas at run start, not to the game scene, so the scene leaving does
 /// not take it along: without this it stayed on the menu.
 pub fn hide(c: &mut Canvas) {
-    for n in [BTN, FILL, ICON, COUNT, AIM] {
+    for n in [BTN, FILL, ICON, COUNT, AIM, HINT] {
         if let Some(o) = c.get_game_object_mut(n) { o.visible = false; }
     }
 }
@@ -399,13 +353,16 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     for n in [BTN, FILL, ICON, COUNT] {
         if let Some(o) = c.get_game_object_mut(n) { o.visible = show && (n != FILL || kind == AB_BURST); }
     }
+    let waiting = c.get_bool("start_prompt_active");
+    AbilityTouch::draw_hint(c, show && waiting);
     if !show {
         if let Some(o) = c.get_game_object_mut(AIM) { o.visible = false; }
         return;
     }
     let rank = c.get_i32("ab_rank").max(1) as f32;
-    // Swap / Omni: a charge comes back over time, up to rank + 1.
-    if kind != AB_BURST && c.get_i32("ab_charges") < rank as i32 + 1 {
+    // Swap / Omni: a charge comes back over time, up to rank + 1; nothing
+    // refills while the run waits on its start prompt.
+    if kind != AB_BURST && !waiting && c.get_i32("ab_charges") < rank as i32 + 1 {
         let secs = (RECHARGE_S - RECHARGE_PER_RANK * (rank - 1.0)).max(8.0);
         let t = c.get_i32("ab_recharge") + 1;
         if t as f32 >= secs * 60.0 {
@@ -418,7 +375,8 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     // Burst: the bar refills.
     if kind == AB_BURST {
         let secs = (BURST_REFILL_S - BURST_REFILL_PER_RANK * (rank - 1.0)).max(2.0);
-        let bar = (c.get_f32("ab_bar") + 1.0 / (secs * 60.0)).min(1.0);
+        let refill = if waiting { 0.0 } else { 1.0 / (secs * 60.0) };
+        let bar = (c.get_f32("ab_bar") + refill).min(1.0);
         c.set_var("ab_bar", bar);
         let step = (bar * 24.0).floor() as i32;
         let ready = bar >= 1.0;
@@ -466,21 +424,89 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
     }
-    // Omni's stick: a line from the button to the finger while aiming.
-    let aiming = kind == AB_OMNI && c.get_bool("ab_aiming");
-    if let Some(o) = c.get_game_object_mut(AIM) { o.visible = aiming; }
-    if aiming {
-        let (cx, cy) = btn_centre();
-        let (ax, ay) = (c.get_f32("ab_aim_x") - cx, c.get_f32("ab_aim_y") - cy);
-        let len = (ax * ax + ay * ay).sqrt().min(420.0);
-        if len > 1.0 {
-            let ang = ay.atan2(ax);
-            if let Some(o) = c.get_game_object_mut(AIM) {
-                o.size = (len, 12.0);
-                o.position = (cx + ang.cos() * len * 0.5 - len * 0.5, cy + ang.sin() * len * 0.5 - 6.0);
-                o.rotation = ang.to_degrees();
-                o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (len, 12.0), 0.0), image: solid_px([230, 210, 255, 220]), color: None });
-            }
+    AbilityTouch::draw_aim(c, kind == AB_OMNI);
+}
+
+/// The ability on a touch screen: what a thumb on the left half does, and the
+/// aim and the hint drawn for it.
+pub struct AbilityTouch;
+
+impl AbilityTouch {
+    /// The drawn aim runs from just clear of the cat, twice the drag's length
+    /// within these bounds, screen px.
+    const AIM_GAP: f32 = 70.0;
+    const AIM_MIN: f32 = 160.0;
+    const AIM_MAX: f32 = 520.0;
+    const AIM_WIDTH: f32 = 14.0;
+    const HINT_PX: f32 = 40.0;
+
+    pub fn use_now(canvas: &Canvas) -> AbilityUse {
+        if !active(canvas) || crate::scenes::game::helpers::is_game_paused(canvas) || click_is_for_ui(canvas) {
+            return AbilityUse::Off;
+        }
+        match canvas.get_i32("ab_kind") {
+            AB_OMNI if canvas.get_i32("ab_charges") > 0 => AbilityUse::Aim,
+            AB_OMNI => AbilityUse::Off,
+            _ => AbilityUse::Fire,
+        }
+    }
+
+    /// Fire for a thumb: `aim` is Omni's drag (any length).
+    pub fn fire_now(canvas: &mut Canvas, aim: Option<(f32, f32)>) {
+        let run = crate::scenes::game::build_scene::run_state().lock().ok().and_then(|run| run.as_ref().cloned());
+        if let Some(st) = run {
+            fire(canvas, &st, aim);
+        }
+    }
+
+    /// Follow Omni's aiming thumb (`None`: it lifted).
+    pub fn show_aim(canvas: &mut Canvas, drag: Option<AimDrag>) {
+        canvas.set_var("ab_aiming", drag.is_some());
+        if let Some(drag) = drag {
+            canvas.set_var("ab_aim_dx", drag.at.0 - drag.anchor.0);
+            canvas.set_var("ab_aim_dy", drag.at.1 - drag.anchor.1);
+        }
+    }
+
+    fn aim_px() -> Arc<image::RgbaImage> {
+        static PX: std::sync::OnceLock<Arc<image::RgbaImage>> = std::sync::OnceLock::new();
+        PX.get_or_init(|| Arc::new(image::RgbaImage::from_pixel(1, 1, image::Rgba([230, 210, 255, 220])))).clone()
+    }
+
+    /// Omni's aim as a line out of the cat, the way it will fly: the thumb
+    /// itself is off on the left, under the player's own hand. Hidden inside
+    /// the dead zone, where a lift spends nothing.
+    fn draw_aim(canvas: &mut Canvas, is_omni: bool) {
+        let (dx, dy) = (canvas.get_f32("ab_aim_dx"), canvas.get_f32("ab_aim_dy"));
+        let drag = dx.hypot(dy);
+        let cat = canvas.get_game_object("player").map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5));
+        let aimed = is_omni && canvas.get_bool("ab_aiming") && drag >= AimDrag::DEADZONE;
+        let cat = cat.filter(|_| aimed).map(|centre| canvas.world_to_screen(centre));
+        let Some(line) = canvas.get_game_object_mut(AIM) else { return };
+        line.visible = cat.is_some();
+        let Some(cat) = cat else { return };
+        let (ux, uy) = (dx / drag, dy / drag);
+        let length = (drag * 2.0).clamp(Self::AIM_MIN, Self::AIM_MAX);
+        let reach = Self::AIM_GAP + length * 0.5;
+        line.size = (length, Self::AIM_WIDTH);
+        line.position = (cat.0 + ux * reach - length * 0.5, cat.1 + uy * reach - Self::AIM_WIDTH * 0.5);
+        line.rotation = uy.atan2(ux).to_degrees();
+        line.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (length, Self::AIM_WIDTH), 0.0), image: Self::aim_px(), color: None });
+    }
+
+    /// Beside the button while the run waits to begin, on a touch screen only:
+    /// where the ability is on the screen, and how it is used.
+    fn draw_hint(canvas: &mut Canvas, waiting: bool) {
+        let shown = waiting && crate::constants::mobile_controls_enabled();
+        if let Some(o) = canvas.get_game_object_mut(HINT) { o.visible = shown; }
+        let kind = canvas.get_i32("ab_kind");
+        if !shown || matches!(canvas.get_var("ab_hint_kind"), Some(Value::I32(drawn)) if drawn == kind) { return; }
+        let Some(font) = crate::scenes::game::helpers::ui_font() else { return };
+        canvas.set_var("ab_hint_kind", kind);
+        let words = if kind == AB_OMNI { "DRAG ON THE LEFT SIDE TO AIM, LET GO TO BOOST" } else { "TAP THE LEFT SIDE TO USE" };
+        let scale = canvas.virtual_scale();
+        if let Some(o) = canvas.get_game_object_mut(HINT) {
+            o.set_drawable(Box::new(crate::objects::ui_text_left_spec(words, &font, Self::HINT_PX * scale, Color(235, 225, 255, 235), 1200.0 * scale)));
         }
     }
 }

@@ -133,7 +133,8 @@ fn draw(c: &mut Canvas, step: usize, progress: &str, done: bool) {
     text(c, "tut_title", &title, 56.0, if done { Color(150, 245, 180, 255) } else { Color(255, 240, 200, 255) }, PANEL_Y + 64.0);
     text(c, "tut_body", s.body, 36.0, Color(225, 230, 245, 240), PANEL_Y + 150.0);
     text(c, "tut_progress", progress, 32.0, Color(190, 215, 255, 230), PANEL_Y + 214.0);
-    text(c, "tut_skip", "ESC  >  MENU to skip the tutorial", 26.0, Color(170, 170, 200, 170), PANEL_Y + PANEL.1 + 14.0);
+    let skip = if mobile_controls_enabled() { "PAUSE (BOTTOM LEFT)  >  MENU to skip the tutorial" } else { "ESC  >  MENU to skip the tutorial" };
+    text(c, "tut_skip", skip, 26.0, Color(170, 170, 200, 170), PANEL_Y + PANEL.1 + 14.0);
 }
 
 /// Every game frame of a tutorial run.

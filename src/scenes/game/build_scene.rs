@@ -966,13 +966,8 @@ pub fn register_pause_ui_handlers(canvas: &mut Canvas) {
                                 }
                                 return;
                             }
-                            // Holding the right half swings, exactly as
-                            // holding the mouse button does on desktop. The
-                            // whole half is the control, so it can be used
-                            // without looking at it.
-                            if mobile_swing_zone_contains(pos.0, pos.1) {
-                                c.set_var("mouse_left_held", true);
-                            }
+                            // The swing half and the ability half follow
+                            // each finger by its id (`touch_input`).
                             return;
                         }
                         // Pause menu open: fall through to its own hit
@@ -1059,9 +1054,6 @@ pub fn register_pause_ui_handlers(canvas: &mut Canvas) {
 
                 canvas.on_mouse_release(move |c, _btn, _pos| {
                     if !c.is_scene("game") { return; }
-                    if mobile_controls_enabled() {
-                        c.set_var("mouse_left_held", false);
-                    }
                     c.set_var("settings_dragging", -1i32);
                 });
 
@@ -2059,7 +2051,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 let s = canvas.virtual_scale();
                 if let Some(obj) = canvas.get_game_object_mut("start_prompt_text") {
                     obj.set_drawable(Box::new(ui_text_spec(
-                        if crate::constants::mobile_controls_enabled() { "HOLD SPACE TO BEGIN" } else { "HOLD SPACE OR CLICK TO BEGIN" },
+                        if crate::constants::mobile_controls_enabled() { "HOLD THE RIGHT SIDE TO BEGIN" } else { "HOLD SPACE OR CLICK TO BEGIN" },
                         &font,
                         52.0 * s,
                         Color(235, 245, 255, 255),
@@ -2070,7 +2062,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
 
                 if let Some(obj) = canvas.get_game_object_mut("cannon_prompt_text") {
                     obj.set_drawable(Box::new(ui_text_spec(
-                        "PRESS  F  :  FAST TRAVEL",
+                        if crate::constants::mobile_controls_enabled() { "TAP HERE  :  FAST TRAVEL" } else { "PRESS  F  :  FAST TRAVEL" },
                         &font,
                         44.0 * s,
                         Color(170, 240, 255, 255),
@@ -2605,6 +2597,9 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                                 }
                             }
                             c.set_var("start_orbit_ticks", ticks as i32 + 1);
+                            // The ability button, and on a touch screen where
+                            // its half is, while the run waits.
+                            super::abilities::tick(c, &st);
 
                             // Keep asteroid-mode hooks frozen on the start screen.
                             // The physics engine still runs (soft pause only), so we
