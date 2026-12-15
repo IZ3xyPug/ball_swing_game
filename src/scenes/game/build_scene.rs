@@ -61,6 +61,8 @@ fn compute_bg_images_inner() -> BgImages {
 /// rows per step: written whole, one held a frame for 49-57 ms.
 struct BgImagesBuild {
     starfield: Arc<image::RgbaImage>,
+    /// The moving star layer's own stars, until that layer is written.
+    overlay_stars: Option<image::RgbaImage>,
     /// Earth's photo, sized to the sky and curved (every palette tints it).
     ground: Option<image::RgbaImage>,
     /// The wanted background colour's sky (and its flip), and that colour.
@@ -78,7 +80,16 @@ impl BgImagesBuild {
 
     fn new() -> Self {
         let starfield = Arc::new(SkyStars::field(Self::SIZE));
-        Self { starfield, ground: None, palette: None, transparent_stars: None, writing: None }
+        let overlay_stars = Some(SkyStars::overlay_field(Self::SIZE));
+        Self { starfield, overlay_stars, ground: None, palette: None, transparent_stars: None, writing: None }
+    }
+
+    /// The stars a picture is written over: the moving layer has its own.
+    fn stars_for(&self, kind: SkyKind) -> &image::RgbaImage {
+        match (kind, self.overlay_stars.as_ref()) {
+            (SkyKind::Stars, Some(overlay)) => overlay,
+            _ => &self.starfield,
+        }
     }
 
     /// Starts the build on the web path, a piece per step; on a thread, whole.
@@ -121,7 +132,7 @@ impl BgImagesBuild {
             return true;
         }
         let Some(mut writing) = self.writing.take().or_else(|| self.next_picture().map(SkyRows::new)) else { return false };
-        if writing.write(&self.starfield, self.ground.as_ref(), deadline) {
+        if writing.write(self.stars_for(writing.kind), self.ground.as_ref(), deadline) {
             self.keep(writing);
         } else {
             self.writing = Some(writing);
@@ -174,7 +185,10 @@ impl BgImagesBuild {
         let flip = Arc::new(flip.unwrap_or_default());
         match kind {
             SkyKind::Palette(sel) => self.palette = Some((sel, picture, flip)),
-            SkyKind::Stars => self.transparent_stars = Some(picture),
+            SkyKind::Stars => {
+                self.transparent_stars = Some(picture);
+                self.overlay_stars = None;
+            }
         }
     }
 
@@ -251,7 +265,7 @@ impl SkyRows {
     /// The picture written in one go (on a thread of its own).
     fn whole(kind: SkyKind, build: &BgImagesBuild) -> Self {
         let mut rows = Self::new(kind);
-        while !rows.write(&build.starfield, build.ground.as_ref(), &crate::web_steps::StepDeadline::never()) {}
+        while !rows.write(build.stars_for(kind), build.ground.as_ref(), &crate::web_steps::StepDeadline::never()) {}
         rows
     }
 

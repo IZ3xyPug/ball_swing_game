@@ -334,7 +334,14 @@ pub fn tick_nebula(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut NebulaTick) {
 
     // The sky's rect this frame, set by `tick_background` just before.
     let Some(((x, y), (w, h))) = c.get_game_object("bg").map(|o| (o.position, o.size)) else { return };
-    let (sx, sy) = (w / VW, h / VH);
+    // Where the sky PICTURE lands in that rect: the renderer scales a picture evenly to cover
+    // its rect and crops what overflows, and the sky's rect is wider than 16:9 (4240 x 2310 at
+    // normal zoom), so the picture is scaled to the width and its top and bottom cut off.
+    // Mapped as if stretched to the rect, the star overlay sat 12-15 px below the sky's own
+    // stars: every star over the nebula had a twin just above it.
+    let fit = (w / VW).max(h / VH);
+    let (x, y, w) = (x + (w - VW * fit) / 2.0, y + (h - VH * fit) / 2.0, VW * fit);
+    let (sx, sy) = (fit, fit);
     // A sky-image row range mapped to the screen. Flipped, the sky image is
     // upside down and the extension is below it, so rows mirror about it.
     let rows = |top: f32, bottom: f32| -> (f32, f32) {

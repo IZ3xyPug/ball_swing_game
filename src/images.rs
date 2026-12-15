@@ -163,12 +163,25 @@ pub struct SkyStars;
 
 impl SkyStars {
     const SEED: u64 = 0xCAFE_BABE;
+    /// The moving star layer's own stars. Made from the sky's own field it drew every star a
+    /// second time, a short way off the first and always offset the same way, so the stars came
+    /// in lined-up twins as the layer drifted over the sky.
+    const OVERLAY_SEED: u64 = 0x5EED_57A2;
 
     /// The starfield `width` x `height` pixels big.
-    pub fn field((width, height): (u32, u32)) -> image::RgbaImage {
+    pub fn field(size: (u32, u32)) -> image::RgbaImage {
+        Self::seeded(size, Self::SEED)
+    }
+
+    /// The moving star layer's starfield: as many stars, as bright, in other places.
+    pub fn overlay_field(size: (u32, u32)) -> image::RgbaImage {
+        Self::seeded(size, Self::OVERLAY_SEED)
+    }
+
+    fn seeded((width, height): (u32, u32), seed: u64) -> image::RgbaImage {
         let (screen_w, screen_h) = (VW as u32, VH as u32);
         let mut img = image::RgbaImage::from_pixel(width, height, image::Rgba([5, 5, 15, 255]));
-        let mut state = Self::SEED;
+        let mut state = seed;
         let mut next = || {
             state ^= state << 13;
             state ^= state >> 7;
