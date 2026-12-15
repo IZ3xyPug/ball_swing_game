@@ -297,7 +297,7 @@ fn far_planet_image(bytes: &'static [u8], px: f32, disc: bool) -> Option<Arc<ima
         None => {
             g.insert(key, None);
             drop(g);
-            std::thread::spawn(move || {
+            quartz::background::Background::run("decor_warm", move || {
                 let built = build_far_planet(bytes, px, disc);
                 if let Ok(mut g) = cache.lock() { g.insert(key, Some(built)); }
             });

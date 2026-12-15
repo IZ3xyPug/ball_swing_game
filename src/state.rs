@@ -664,7 +664,7 @@ pub struct State {
     /// releases as misses with nothing to resynchronise it.
     pub conductor_beat_phase: f32,
     /// When the beat clock was last advanced.
-    pub conductor_beat_clock: Option<std::time::Instant>,
+    pub conductor_beat_clock: Option<web_time::Instant>,
     /// Which beat of the bar just landed, 0..CONDUCTOR_BEATS_PER_BAR-1.
     ///
     /// The bar is the fight's attack cadence as well as its rhythm, so the

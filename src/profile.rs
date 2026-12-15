@@ -7,7 +7,7 @@
 // `menu::build_profile_scene`), and the chosen slot becomes the active profile
 // behind `profile()`.
 
-use std::io::Write;
+use quartz::kept_files::KeptFiles;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -181,7 +181,7 @@ impl PlayerProfile {
         p.name = format!("Player {}", idx + 1);
         let mut char_version = 0u32;
         let mut had_file = false;
-        if let Ok(text) = std::fs::read_to_string(Self::path(idx)) {
+        if let Ok(text) = KeptFiles::read_text(&Self::path(idx)) {
             had_file = true;
             for line in text.lines() {
                 let line = line.trim();
@@ -286,11 +286,6 @@ impl PlayerProfile {
 
     fn save(&self, idx: usize) {
         let path = Self::path(idx);
-        if let Some(dir) = path.parent() {
-            if !dir.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-        }
         let mut body = format!(
             "# FlowMake ball_swing profile slot {}\nname={}\ntutorial_done={}\nmeta_currency={}\npremium_currency={}\npermanent_extra_hearts={}\nachievements={}\ncosmetic_char={}\ncosmetic_rope={}\ncosmetic_bg={}\ncosmetic_trail={}\nbest_distance={}\ntotal_coins={}\ndeaths={}\nbosses_defeated={}\nruns_played={}\nhooks_grabbed={}\npowerups_collected={}\ntime_played_seconds={}\nbest_distance_casual={}\nbest_distance_normal={}\nbest_distance_bossrush={}\nruns_casual={}\nruns_normal={}\nruns_bossrush={}\n",
             idx, self.name,
@@ -346,9 +341,9 @@ impl PlayerProfile {
                 body.push_str(&format!("perm_{}={}\n", u.id, level));
             }
         }
-        if let Ok(mut f) = std::fs::File::create(&path) {
-            let _ = f.write_all(body.as_bytes());
-        }
+        // A file on disk natively (its folder made first); the browser's
+        // storage on the web.
+        let _ = KeptFiles::write(&path, body.as_bytes());
     }
 }
 
@@ -390,7 +385,7 @@ pub fn all_profiles() -> Vec<PlayerProfile> {
 
 /// Whether a slot has ever been saved (has data on disk).
 pub fn slot_exists(idx: usize) -> bool {
-    PlayerProfile::path(idx).exists()
+    KeptFiles::exists(&PlayerProfile::path(idx))
 }
 
 /// Delete a profile slot: remove its save file and, if it was the active slot,
@@ -399,8 +394,8 @@ pub fn slot_exists(idx: usize) -> bool {
 pub fn delete_profile(idx: usize) -> bool {
     let idx = idx.min(SLOT_COUNT - 1);
     let path = PlayerProfile::path(idx);
-    let existed = path.exists();
-    let _ = std::fs::remove_file(&path);
+    let existed = KeptFiles::exists(&path);
+    let _ = KeptFiles::remove(&path);
     if active_index() == idx {
         *profile().lock().unwrap() = PlayerProfile::default();
     }

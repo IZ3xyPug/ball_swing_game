@@ -85,7 +85,7 @@ impl AuroraTick {
         let dt = 1.0 / 60.0;
         if !self.started {
             self.started = true;
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            let seed = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH)
                 .map(|d| d.subsec_nanos()).unwrap_or(1);
             self.rng = seed | 1;
             self.next_in = AURORA_EVERY_SECS;

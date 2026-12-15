@@ -137,7 +137,7 @@ pub fn card_art(_idx: usize, w: u32) -> image::RgbaImage {
 
 /// Build all the art off the main thread (the shop and the run both use it).
 pub fn prewarm() {
-    std::thread::spawn(|| {
+    quartz::background::Background::run("sky_extras_warm", || {
         let _ = (glow_img(), meteor_img());
         let _ = eye_frames();
     });

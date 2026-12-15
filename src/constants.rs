@@ -75,7 +75,7 @@ pub const HOOK_POOL_SIZE: usize = 68;
 /// does. It was 1.5 s, which read as the game ignoring the press.
 pub const START_HOLD_TICKS: i32 = 15;
 
-// ── Touch controls (Android) ─────────────────────────────────────────────────
+// ── Touch controls (Android, and the web on a phone or tablet) ──────────────
 //
 // No on-screen buttons. A permanent PAUSE button sitting in the corner of every
 // frame is a UI element the player reads past a thousand times to use once, and
@@ -85,8 +85,12 @@ pub const START_HOLD_TICKS: i32 = 15;
 // Everything here is in VIRTUAL coordinates (0..VW, 0..VH), which is the space
 // the engine hands to input callbacks — see `Canvas::screen_to_virtual`.
 
+/// On for Android, and on the web when the page is played with a finger.
 #[inline]
-pub const fn mobile_controls_enabled() -> bool {
+pub fn mobile_controls_enabled() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return crate::page::TouchScreen::is_primary();
+    #[cfg(not(target_arch = "wasm32"))]
     cfg!(target_os = "android")
 }
 

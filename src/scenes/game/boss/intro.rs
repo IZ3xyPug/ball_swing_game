@@ -77,7 +77,7 @@ fn name_image(kind: BossKind) -> Option<Arc<image::RgbaImage>> {
 pub fn prewarm() {
     static DONE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     DONE.get_or_init(|| {
-        std::thread::spawn(|| { for k in ALL { let _ = name_image(k); } });
+        quartz::background::Background::run("intro_warm", || { for k in ALL { let _ = name_image(k); } });
     });
 }
 

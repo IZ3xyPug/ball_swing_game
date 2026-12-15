@@ -1040,8 +1040,8 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
             // Only start a new menu track if none is currently playing.
             // This prevents music from restarting when backing out of Settings/Shop/etc.
             if !audio_state::has_menu_bgm() || audio_state::menu_bgm_finished() {
-                let random_idx = (std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                let random_idx = (web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
                     .map(|d| d.subsec_nanos() as usize)
                     .unwrap_or(0)) % MENU_TRACKS.len();
                 play_menu_track(canvas, random_idx);
@@ -1178,8 +1178,8 @@ pub fn build_menu_scene(ctx: &mut Context) -> Scene {
                     if mobile_controls_enabled() {
                         let n = c.get_i32("fps_frames") + 1;
                         c.set_var("fps_frames", n);
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
+                        let now = web_time::SystemTime::now()
+                            .duration_since(web_time::UNIX_EPOCH)
                             .map(|d| d.as_millis() as i64)
                             .unwrap_or(0);
                         let last = match c.get_var("fps_last_ms") {

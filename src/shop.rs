@@ -2168,8 +2168,9 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
     get_item_card_cache(3); // pre-warm trail carousel cache
     get_cat_card_cache(); // pre-warm category card cache
     // The rest, off the main thread: built on first click they stalled the
-    // menu (the SKY cards recolour the whole nebula, one per theme).
-    std::thread::spawn(|| {
+    // menu (the SKY cards recolour the whole nebula, one per theme). On the
+    // web, which has one thread, the engine runs it between ticks instead.
+    quartz::background::Background::run("shop_previews", || {
         for cat in [6, 4, 5] { get_item_card_cache(cat); }
         for t in 0..crate::sky::THEMES.len() { let _ = sky_preview_img(t); }
         for p in 0..crate::sky::PLANETS.len() { let _ = planet_preview_img(p); }

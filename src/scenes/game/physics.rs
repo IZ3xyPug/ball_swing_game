@@ -99,7 +99,7 @@ pub fn prewarm_rope_fx_cache(color_idx: usize) {
     let min_q = quantize_len_px(min_draw as u32 - ROPE_LEN_QUANTUM_PX);
     let max_q = quantize_len_px(max_draw as u32 + ROPE_LEN_QUANTUM_PX);
     let step  = ROPE_LEN_QUANTUM_PX.max(1);
-    std::thread::spawn(move || {
+    quartz::background::Background::run("physics_warm", move || {
         let mut len = min_q;
         while len <= max_q {
             // Only the colour actually equipped: warming all of them overran

@@ -57,10 +57,8 @@ pub fn prewarm() {
             cache().lock().unwrap().insert(id.to_string(), s);
         }
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    { std::thread::spawn(work); }
-    #[cfg(target_arch = "wasm32")]
-    { work(); }
+    // A thread natively; on the web, between ticks (the engine's queue).
+    quartz::background::Background::run("shop_demo_clips", work);
 }
 
 /// The clip for `id` if it has been decoded yet; never blocks on a decode.

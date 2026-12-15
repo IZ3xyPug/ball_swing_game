@@ -61,7 +61,7 @@ fn parse(line: &str) -> Option<(usize, Entry)> {
 
 fn load() -> Board {
     let mut b: Board = Default::default();
-    match std::fs::read_to_string(path()) {
+    match quartz::kept_files::KeptFiles::read_text(&path()) {
         Ok(text) => {
             for line in text.lines() {
                 if line.starts_with('#') { continue; }
@@ -111,9 +111,8 @@ fn save(b: &Board) {
             out.push_str(&format!("{m}|{}|{}|{}|{}|{}|{}\n", e.distance, e.day, e.score, e.bosses, e.secs, e.name));
         }
     }
-    let p = path();
-    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-    let _ = std::fs::write(p, out);
+    // A file on disk natively (its folder made first); the browser's storage on the web.
+    let _ = quartz::kept_files::KeptFiles::write(&path(), out.as_bytes());
 }
 
 /// A profile's name as the board shows it.

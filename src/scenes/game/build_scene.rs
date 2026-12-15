@@ -39,7 +39,7 @@ unsafe impl Sync for BgImages {}
 static BG_IMAGES: OnceLock<BgImages> = OnceLock::new();
 
 fn compute_bg_images() -> BgImages {
-    let t0 = std::time::Instant::now();
+    let t0 = web_time::Instant::now();
     let imgs = compute_bg_images_inner();
     if std::env::var("START_PROFILE").is_ok() { eprintln!("BG_IMAGES built in {:?}", t0.elapsed()); }
     imgs
@@ -71,19 +71,25 @@ fn compute_bg_images_inner() -> BgImages {
     // Earth is the original photo, tinted to the background colour.
     // One per background colour, built side by side (each is a full-size
     // picture; one after another they took most of the build's time).
-    let palettes: Vec<image::RgbaImage> = std::thread::scope(|scope| {
-        let grad_start = &grad_start;
-        let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&(pr, pg, pb)| scope.spawn(move || {
-            let mut tinted = grad_start.clone();
-            for px in tinted.pixels_mut() {
-                px[0] = (px[0] as f32 * 0.30 + pr as f32 * 0.70).min(255.0) as u8;
-                px[1] = (px[1] as f32 * 0.30 + pg as f32 * 0.70).min(255.0) as u8;
-                px[2] = (px[2] as f32 * 0.30 + pb as f32 * 0.70).min(255.0) as u8;
-            }
-            composite_starfield_gradient(sf, &tinted, bg_w, bg_h, blend_h)
-        })).collect();
-        handles.into_iter().map(|h| h.join().expect("palette")).collect()
-    });
+    // The web has one thread (and QUARTZ_WEB_PATHS=1 takes its path natively),
+    // so there they are built one after another.
+    let palette = |(pr, pg, pb): (u8, u8, u8)| {
+        let mut tinted = grad_start.clone();
+        for px in tinted.pixels_mut() {
+            px[0] = (px[0] as f32 * 0.30 + pr as f32 * 0.70).min(255.0) as u8;
+            px[1] = (px[1] as f32 * 0.30 + pg as f32 * 0.70).min(255.0) as u8;
+            px[2] = (px[2] as f32 * 0.30 + pb as f32 * 0.70).min(255.0) as u8;
+        }
+        composite_starfield_gradient(sf, &tinted, bg_w, bg_h, blend_h)
+    };
+    let palettes: Vec<image::RgbaImage> = if quartz::background::Background::has_threads() {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || palette(colour))).collect();
+            handles.into_iter().map(|h| h.join().expect("palette")).collect()
+        })
+    } else {
+        SHOP_BG_COLORS.iter().map(|&colour| palette(colour)).collect()
+    };
     let palettes_flip: Vec<Arc<image::RgbaImage>> =
         palettes.iter().map(|img| Arc::new(flip_image_vertical(img))).collect();
     let palettes: Vec<Arc<image::RgbaImage>> = palettes.into_iter().map(Arc::new).collect();
@@ -198,7 +204,7 @@ fn planet_sky_ready(planet: usize, bg_sel: usize) -> Option<SkyPair> {
     let mut b = BUILDING.lock().unwrap();
     if *b != Some((planet, bg_sel)) {
         *b = Some((planet, bg_sel));
-        std::thread::spawn(move || {
+        quartz::background::Background::run("build_scene_warm", move || {
             let p = planet_sky(planet, bg_sel);
             *CURRENT_PEEK.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap() = Some(((planet, bg_sel), p));
         });
@@ -1069,7 +1075,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     // Kick off background image computation immediately so the tutorial scene
     // renders without delay. By the time the player navigates to the game scene
     // the images are ready. The OnceLock guarantees exactly-once computation.
-    std::thread::spawn(|| { BG_IMAGES.get_or_init(compute_bg_images); });
+    quartz::background::Background::run("build_scene_warm", || { BG_IMAGES.get_or_init(compute_bg_images); });
     super::sky_extras::prewarm();
     // Everything else the FIRST run builds on first touch, warmed now, at
     // app start. Warmed in the game's own `on_enter` (below) it was too late:
@@ -1077,7 +1083,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     // PLAY froze ~0.6 s (debug) at the end of the menu's dive while the
     // cannon frames and node art decoded. The shutter's art is the same story
     // for the first trip back to the menu.
-    std::thread::spawn(|| {
+    quartz::background::Background::run("build_scene_warm", || {
         super::helpers::prewarm_hook_artifact();
         super::helpers::prewarm_hook_artifact_green();
         super::helpers::prewarm_zero_g_overlay();
@@ -1111,7 +1117,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     let persistent_state: Arc<Mutex<Option<Arc<Mutex<State>>>>> = Arc::clone(run_state());
     scene
         .on_enter(move |canvas| {
-            let __t0 = std::time::Instant::now();
+            let __t0 = web_time::Instant::now();
             let __prof = |what: &str| if std::env::var("START_PROFILE").is_ok() { eprintln!("START {what}: {:?}", __t0.elapsed()); };
             // ── Crystalline renderer ─────────────────────────────────────
             // Re-create the physics world on every game entry so there is no
@@ -1147,7 +1153,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             }
             // Pre-warm comet GIF + warning image OnceLocks in a background
             // thread so the first J-press has zero decode lag.
-            std::thread::spawn(spawning::preload_comet_assets);
+            quartz::background::Background::run("build_scene_warm", spawning::preload_comet_assets);
 
             // ── Player particle trail ────────────────────────────────────
             let trail_color = selected_trail_color(canvas);
@@ -1530,8 +1536,8 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             }
 
             // ── Fresh game state ─────────────────────────────────────────
-            let mut seed: u64 = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let mut seed: u64 = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
                 .map(|d| d.as_nanos() as u64)
                 .unwrap_or(0xDEAD_BEEF);
             let level_nonce = canvas.get_i32("level_nonce").max(0) as u64;
@@ -2241,9 +2247,9 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
             super::space_zone::prewarm_space_coin_decode();
             // Pre-warm artifact hook GIF decode (background thread) to avoid
             // per-spawn disk read and decode stalls during gameplay.
-            std::thread::spawn(|| { super::helpers::prewarm_hook_artifact(); });
-            std::thread::spawn(|| { super::helpers::prewarm_hook_artifact_green(); });
-            std::thread::spawn(|| { super::helpers::prewarm_zero_g_overlay(); });
+            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_hook_artifact(); });
+            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_hook_artifact_green(); });
+            quartz::background::Background::run("build_scene_warm", || { super::helpers::prewarm_zero_g_overlay(); });
 
             // Assign overlay animations once so they're ready to play on demand.
             if let Some(obj) = canvas.get_game_object_mut("zero_g_overlay") {

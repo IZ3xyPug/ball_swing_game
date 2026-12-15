@@ -36,7 +36,7 @@ fn frames_for(bg: (u8, u8, u8), tint: f32) -> Option<Frames> {
     let mut b = BUILDING.lock().unwrap();
     if *b != Some(bg) {
         *b = Some(bg);
-        std::thread::spawn(move || {
+        quartz::background::Background::run("water_warm", move || {
             let frames: Vec<Arc<image::RgbaImage>> = FRAMES.iter().filter_map(|bytes| {
                 let mut img = image::load_from_memory(bytes).ok()?.to_rgba8();
                 for p in img.pixels_mut() {

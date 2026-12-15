@@ -29,6 +29,8 @@ mod shop_demos;
 mod cosmetics;
 mod profile;
 pub mod headless;
+#[cfg(target_arch = "wasm32")]
+pub mod page;
 
 /// Exposed for the headless binary's report line.
 pub fn constants_gen_ahead() -> f32 { constants::GEN_AHEAD }

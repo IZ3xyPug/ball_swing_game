@@ -257,7 +257,7 @@ fn tick_beat(st: &Arc<Mutex<State>>, hp: i32) -> bool {
     }
 
     // Real elapsed time since the clock was last advanced.
-    let now = std::time::Instant::now();
+    let now = web_time::Instant::now();
     let dt = match s.conductor_beat_clock {
         Some(prev) => now.duration_since(prev).as_secs_f32(),
         // First tick of the fight: start the clock, do not advance it.

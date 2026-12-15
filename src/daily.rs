@@ -28,13 +28,13 @@ pub const DAILY_ACTIVE_VAR: &str = "daily_active";
 pub fn today() -> i64 {
     // `DAILY_DAY=<n>` pins the day, for testing the calendar and rotation.
     if let Some(d) = std::env::var("DAILY_DAY").ok().and_then(|v| v.parse().ok()) { return d; }
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH)
         .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
 }
 
 /// Seconds until the next day begins.
 pub fn secs_to_tomorrow() -> u64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH)
         .map(|d| d.as_secs()).unwrap_or(0);
     86_400 - now % 86_400
 }

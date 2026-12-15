@@ -18,6 +18,8 @@ dependencies = [
  "rgb",
  "rodio",
  "tokio",
+ "wasm-bindgen",
+ "web-time",
 ]
 
 [[package]]

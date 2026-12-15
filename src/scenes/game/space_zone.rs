@@ -15,7 +15,6 @@ use quartz::*;
 use quartz::plugin::grapple::GrappleCommand;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
 
 use crate::constants::*;
 use crate::images::*;
@@ -221,7 +220,8 @@ fn queue_solar_decode_if_needed(st: &Arc<Mutex<State>>) {
     let pending = Arc::new(Mutex::new(None::<AnimatedSprite>));
     st.lock().unwrap().solar_anim_pending = Some(Arc::clone(&pending));
     let st_for_decode = Arc::clone(st);
-    thread::spawn(move || {
+    // A thread natively; on the web, between ticks (the engine's queue).
+    quartz::background::Background::run("solar_decode", move || {
         let solar_bytes: &[u8] = include_bytes!("../../../assets/corona_v5.gif");
         // Decode at 1/8 resolution — GPU upscales to full size at display time.
         // 4× fewer pixels per frame vs 1/4, so this completes well before space entry.

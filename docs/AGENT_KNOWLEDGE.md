@@ -113,6 +113,10 @@ the same inputs hash identically, which makes A/B tests possible.
 - Logs: `adb -s <serial> logcat | grep -E "frame:|tick:|PANIC"`. A panic hook
   logs `PANIC:`. An ANR (not responding) is a DEADLOCK, not a panic: start at locks.
 
+### Web
+- `./build_web.sh`; everything else is in `WEB_BUILD.md` (requirements, local
+  testing, itch.io, the rules for code the web build reaches).
+
 ## 3. Game architecture
 
 ### Module map (`src/`)
@@ -523,6 +527,17 @@ To SEE an effect before it reaches a device:
   hook that logs `PANIC:` (it already exists; keep it).
 - **An optimisation that changes nothing.** The code never ran on the device.
   Fix: log per frame whether the pass ran before measuring it.
+
+### Web
+- **"failed to spawn thread: operation not supported" after Play.** A
+  `std::thread::spawn` left in game code; the browser has one thread. Fix:
+  `quartz::background::Background::run(name, work)`. Only the browser shows it:
+  a native build (even with `QUARTZ_WEB_PATHS=1`) still spawns fine.
+- **The wasm got twice as big when the spawns were fixed (38 -> 76 MB).** Not
+  a leak: std's spawn always fails on wasm, so LLVM had dropped every closure a
+  spawn would run, and the art those closures embed. 76 MB is the real size.
+- **No touch controls in a phone browser.** `mobile_controls_enabled()` was
+  `cfg!(target_os = "android")`. It now also asks the page (`(pointer: coarse)`).
 
 ### Tooling and verification
 - **A stale APK or binary shipped.** A failed build leaves the previous artifact

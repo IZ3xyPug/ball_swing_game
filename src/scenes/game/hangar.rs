@@ -120,8 +120,8 @@ pub fn reset() {
     }
     // Build the art now, off the game thread, so the first hangar is ready.
     static WARM: OnceLock<()> = OnceLock::new();
-    WARM.get_or_init(|| { std::thread::spawn(|| {
-        let t0 = std::time::Instant::now();
+    WARM.get_or_init(|| { quartz::background::Background::run("hangar_warm", || {
+        let t0 = web_time::Instant::now();
         let _ = art();
         let _ = super::hangar_screen::frames();
         if std::env::var("HANGAR_WARM_LOG").is_ok() { eprintln!("hangar warm: art {:.2}s", t0.elapsed().as_secs_f32()); }
