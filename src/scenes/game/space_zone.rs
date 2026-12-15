@@ -60,12 +60,12 @@ pub fn tick_vortex_fx(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let secs = t as f32 / 60.0;
     // Read in place under the lock: this runs every frame in every scene.
     let actives: [bool; SPACE_BLACKHOLE_POOL_SIZE] = {
-        let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         std::array::from_fn(|i| {
             let id = pooled_name!("space_bh_", SPACE_BLACKHOLE_POOL_SIZE, i);
-            s.space_blackhole_live.iter().any(|live| *live == *id)
-                && !s.space_bh_teleport_fx.iter().any(|(marked, _, _)| *marked == *id)
-                && s.space_gwell_timers.iter().any(|(tid, _, on)| *tid == *id && *on)
+            state.space_blackhole_live.iter().any(|live| *live == *id)
+                && !state.space_bh_teleport_fx.iter().any(|(marked, _, _)| *marked == *id)
+                && state.space_gwell_timers.iter().any(|(tid, _, on)| *tid == *id && *on)
         })
     };
     for (i, active) in actives.into_iter().enumerate() {
@@ -990,8 +990,8 @@ fn tick_space_planet_orbit_capture(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
 fn tick_space_planet_pulse(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
     // Read in place under the lock (the canvas calls below never take it).
-    let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (planet_data, bh_data) = (&s.space_planet_data, &s.space_blackhole_data);
+    let state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (planet_data, bh_data) = (&state.space_planet_data, &state.space_blackhole_data);
 
     for (id, _gravity_r, _strength) in planet_data {
         if let Some(obj) = c.get_game_object_mut(id) {
@@ -1468,9 +1468,9 @@ fn tick_space_oxygen_pickups(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         (s.px, s.py)
     };
     let live: Vec<String> = {
-        let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if s.space_oxygen_pickup_live.is_empty() { return; }
-        s.space_oxygen_pickup_live.clone()
+        let state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.space_oxygen_pickup_live.is_empty() { return; }
+        state.space_oxygen_pickup_live.clone()
     };
     let mut collect: Vec<String> = Vec::new();
     let mut cull: Vec<String> = Vec::new();
@@ -1590,11 +1590,11 @@ fn spawn_space_blackholes(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let mut guard = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Split borrows of the one state, read in place rather than cloned every tick.
-    let s = &mut *guard;
+    let state = &mut *guard;
     let mut toggle_ids: Vec<(String, bool)> = Vec::new();
-    let marker_fx = &s.space_bh_teleport_fx;
+    let marker_fx = &state.space_bh_teleport_fx;
 
-    for (id, remaining, active) in &mut s.space_gwell_timers {
+    for (id, remaining, active) in &mut state.space_gwell_timers {
         if marker_fx.iter().any(|(mid, _, _)| mid == id) {
             continue;
         }
@@ -1606,7 +1606,7 @@ fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
     }
 
-    let (timers, bh_data) = (&s.space_gwell_timers, &s.space_blackhole_data);
+    let (timers, bh_data) = (&state.space_gwell_timers, &state.space_blackhole_data);
 
     for (id, now_active) in &toggle_ids {
         if let Some(obj) = c.get_game_object_mut(id) {
@@ -1639,8 +1639,8 @@ fn tick_space_blackhole_teleport(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let (hooked, stasis, px, py) = (guard.hooked, guard.space_stasis_active, guard.px, guard.py);
     let state_now = if !hooked && !stasis { Some(guard) } else { drop(guard); None };
 
-    // The well lists are read in place, not cloned every tick; the lock is
-    // let go before the teleport takes it again.
+    // Well lists are read in place, not cloned every tick. The lock goes
+    // before the teleport takes it again.
     if let Some(s) = state_now {
         let mut trigger_id: Option<String> = None;
         let mut trigger_core_r = SPACE_BLACKHOLE_RADIUS_MIN;
