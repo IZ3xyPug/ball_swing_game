@@ -132,6 +132,30 @@ and then panics at run time in the browser, so a native build and the tests cann
   (the biggest part) to the engine's late pack would need the game to read it through the
   engine's project files instead of `include_bytes!`.
 
+## Memory: a phone's browser holds far less than a desktop
+
+An iPhone kills a page that holds too much memory and Safari reloads it with no message (the
+game just restarts from "Loading"). Apple publishes no figure; reports put a tab at roughly
+300-500 MB, less with other apps open. Web memory is never given back, so the peak is what
+counts. On 2026-12-15 the game reached 3 GB on the profile screen and ~3.3 GB in a run; it is
+now ~0.5 GB on the profile screen and ~0.7-0.8 GB in a run (native heap, which tracked the web
+heap within 4%).
+
+- **Build pictures at the size they are seen, not the virtual 3840x2160.** Full-screen pictures
+  use `constants::SCREEN_PICTURE` (2560x1440); shop cards are one shared card plus a small face;
+  boss arenas use `images::ARENA_TEXELS_PER_UNIT`.
+- **Keep pixel art at its own size and mark it** (`AnimatedSprite::mark_frames(true)`,
+  `quartz::set_pixel_art`): the GPU's nearest sampling is the nearest enlargement, for free.
+  Glows trace such art at its drawn size (engine 29be0d3).
+- **Never decode every frame of a clip ahead.** `shop_demos.rs` plays the shown clip a frame at a
+  time; the old warm-up held 1.5 GB.
+- **Keep one of a set, not the set.** The sky keeps only the picked background colour
+  (`build_scene.rs` `Palette`); the hangar builds only the next station's outside.
+- **Measuring:** the 2026-12-15 hand-off (`HANDOFF_iphone_memory.md`, kept in the session's
+  notes) used a counting global allocator with a census of live allocations by call site, run
+  natively with `QUARTZ_WEB_PATHS=1`. On the web: `(await (await import('./main.js')).default())
+  .memory.buffer.byteLength` in the page's console, once a second while playing.
+
 ## Effects and visuals sit where the physics step left things (every platform)
 
 A phone makes this obvious: a slow frame runs several ticks, and a visual placed from the wrong

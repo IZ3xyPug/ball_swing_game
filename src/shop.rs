@@ -127,15 +127,129 @@ fn cat_card_rect(idx: usize) -> (f32, f32, f32, f32) {
 }
 
 // ── Image cache (built once at startup) ────────────────────────────────────
-static CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static ROPE_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static BG_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static TRAIL_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static ABILITY_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static SKY_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
-static UPGRADE_CARD_CACHE: OnceLock<Vec<[std::sync::Arc<image::RgbaImage>; 2]>> = OnceLock::new();
+static CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static ROPE_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static BG_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static TRAIL_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static ABILITY_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static SKY_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
+static UPGRADE_CARD_CACHE: OnceLock<Vec<CardLook>> = OnceLock::new();
 
-pub fn get_card_cache() -> &'static Vec<[std::sync::Arc<image::RgbaImage>; 2]> {
+/// What a carousel card shows. Most are the plain card (`plain_card_pair`) under their item's
+/// picture, which is kept on its own: a few hundred KB, where each item kept two whole cards of
+/// 1.3 MB. TRAILS keep whole cards: their comet is light added into the card's glass, not a
+/// picture over it.
+#[derive(Clone)]
+enum CardLook {
+    /// The plain card alone (upgrades and abilities carry their emblem as an effect).
+    Plain,
+    /// The plain card with `picture` over it, its top-left `at` px from the card's.
+    Face { picture: std::sync::Arc<image::RgbaImage>, at: (u32, u32) },
+    /// A card of its own (plain, selected).
+    Whole([std::sync::Arc<image::RgbaImage>; 2]),
+}
+
+impl CardLook {
+    /// A plain colour's orb, as `shop_card_img` draws it.
+    fn orb((red, green, blue): (u8, u8, u8)) -> Self {
+        let radius = CARD_ORB_R;
+        let (cx, cy) = (CARD_W / 2, CARD_H / 2 - 60);
+        let side = radius * 2 + 1;
+        let picture = image::RgbaImage::from_fn(side, side, |px, py| {
+            let (dx, dy) = (px as i32 - radius as i32, py as i32 - radius as i32);
+            if dx * dx + dy * dy > (radius * radius) as i32 {
+                return image::Rgba([0, 0, 0, 0]);
+            }
+            let norm = ((dx * dx + dy * dy) as f32).sqrt() / radius as f32;
+            let bright = 1.0 + 0.45 * (1.0 - norm);
+            let lit = |channel: u8| (f32::from(channel) * bright).min(255.0) as u8;
+            image::Rgba([lit(red), lit(green), lit(blue), 255])
+        });
+        Self::Face { picture: std::sync::Arc::new(picture), at: (cx - radius, cy - radius) }
+    }
+
+    /// Pixel art enlarged `scale` times (nearest) where the orb would be, as `art_card_img` lays
+    /// it: only what lies on the card.
+    fn art(art: &image::RgbaImage, scale: u32) -> Self {
+        let (cx, cy) = ((CARD_W / 2) as i32, (CARD_H / 2) as i32 - 60);
+        let (w, h) = art.dimensions();
+        let big = image::imageops::resize(art, w * scale, h * scale, image::imageops::FilterType::Nearest);
+        let ox = cx - (w * scale / 2) as i32;
+        let oy = (cy - (h * scale / 2) as i32).max(12);
+        let (left, top) = ((-ox).max(0) as u32, (-oy).max(0) as u32);
+        let right = (CARD_W as i32 - ox).clamp(0, big.width() as i32) as u32;
+        let bottom = (CARD_H as i32 - oy).clamp(0, big.height() as i32) as u32;
+        let picture = if (left, top, right, bottom) == (0, 0, big.width(), big.height()) { big }
+            else { image::imageops::crop_imm(&big, left, top, right.saturating_sub(left), bottom.saturating_sub(top)).to_image() };
+        Self::Face { picture: std::sync::Arc::new(picture), at: ((ox + left as i32) as u32, (oy + top as i32) as u32) }
+    }
+
+    /// The card picture under this look, plain or `selected`.
+    fn card(&self, selected: bool) -> std::sync::Arc<image::RgbaImage> {
+        let pair = match self { Self::Whole(pair) => pair.clone(), Self::Plain | Self::Face { .. } => plain_card_pair() };
+        pair[usize::from(selected)].clone()
+    }
+}
+
+/// The picture over each carousel card (`CardLook::Face`): an object of its own per slot,
+/// kept where its card is.
+struct SlotFace;
+
+impl SlotFace {
+    fn id(slot: usize) -> String { format!("shop_slot_face_{slot}") }
+
+    /// Each slot's face offset on its card, or none.
+    fn offsets() -> std::sync::MutexGuard<'static, [Option<(f32, f32)>; NUM_SLOTS]> {
+        static AT: Mutex<[Option<(f32, f32)>; NUM_SLOTS]> = Mutex::new([None; NUM_SLOTS]);
+        AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The slot's face object, hidden until a card shows a face.
+    fn hidden_object(ctx: &mut Context, slot: usize) -> GameObject {
+        let mut face = GameObject::new_rect(ctx, Self::id(slot).into(),
+            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (1.0, 1.0), 0.0),
+                image: std::sync::Arc::new(image::RgbaImage::new(1, 1)), color: None }),
+            (1.0, 1.0), (0.0, 0.0), vec!["shop_card".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
+        face.visible = false;
+        face
+    }
+
+    /// Puts `look`'s face on slot `slot`'s card (hides it when the look has none).
+    fn show(canvas: &mut Canvas, slot: usize, look: &CardLook) {
+        let CardLook::Face { picture, at } = look else {
+            Self::offsets()[slot] = None;
+            Self::follow(canvas, slot);
+            return;
+        };
+        Self::offsets()[slot] = Some((at.0 as f32, at.1 as f32));
+        if let Some(face) = canvas.get_game_object_mut(&Self::id(slot)) {
+            let size = (picture.width() as f32, picture.height() as f32);
+            face.size = size;
+            face.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, size, 0.0), image: picture.clone(), color: None });
+            face.update_image_shape();
+        }
+        Self::follow(canvas, slot);
+    }
+
+    /// Places slot `slot`'s face on its card, shown while the card is.
+    fn follow(canvas: &mut Canvas, slot: usize) {
+        let at = Self::offsets()[slot];
+        let card = canvas.get_game_object(&format!("shop_slot_{slot}")).map(|card| (card.position, card.visible));
+        let Some(face) = canvas.get_game_object_mut(&Self::id(slot)) else { return };
+        match (at, card) {
+            (Some(at), Some((position, visible))) => {
+                face.position = (position.0 + at.0, position.1 + at.1);
+                face.visible = visible;
+            }
+            _ => face.visible = false,
+        }
+    }
+}
+
+/// The orb's radius on a carousel card, px.
+const CARD_ORB_R: u32 = 120;
+
+fn get_card_cache() -> &'static Vec<CardLook> {
     CARD_CACHE.get_or_init(|| {
         (0..NUM_CHARS).map(|i| {
             // The calico and every breed show their own curled-up art; the
@@ -147,19 +261,7 @@ pub fn get_card_cache() -> &'static Vec<[std::sync::Arc<image::RgbaImage>; 2]> {
                     .and_then(|s| image::load_from_memory(s.frames[0]).ok())
                     .map(|img| img.to_rgba8())
             };
-            match art {
-                Some(art) => [
-                    std::sync::Arc::new(art_card_img(&art, 2, false)),
-                    std::sync::Arc::new(art_card_img(&art, 2, true)),
-                ],
-                None => {
-                    let (r, g, b) = SHOP_CHARS[i];
-                    [
-                        std::sync::Arc::new(shop_card_img(r, g, b, false)),
-                        std::sync::Arc::new(shop_card_img(r, g, b, true)),
-                    ]
-                }
-            }
+            art.map_or_else(|| CardLook::orb(SHOP_CHARS[i]), |art| CardLook::art(&art, 2))
         }).collect()
     })
 }
@@ -189,88 +291,54 @@ fn rope_style_art(style: usize) -> Option<image::RgbaImage> {
 
 /// One SKY card (plain, selected): each theme's nebula on the card; LIVING shows the original.
 /// Built once each, so a warm-up can build them one at a time.
-fn sky_card(i: usize) -> [std::sync::Arc<image::RgbaImage>; 2] {
-    static CARDS: OnceLock<Vec<OnceLock<[std::sync::Arc<image::RgbaImage>; 2]>>> = OnceLock::new();
+fn sky_card(i: usize) -> CardLook {
+    static CARDS: OnceLock<Vec<OnceLock<CardLook>>> = OnceLock::new();
     let cards = CARDS.get_or_init(|| (0..crate::sky::ITEMS).map(|_| OnceLock::new()).collect());
     cards[i].get_or_init(|| {
             let art = if i == crate::sky::EVENTS_IDX { Some(crate::scenes::game::sky_extras::card_art(i, 330)) }
                 else if i >= crate::sky::PLANET0 { Some(crate::sky::planet_card_art(i - crate::sky::PLANET0, 330)) }
                 else { crate::sky::thumbnail(if i == crate::sky::LIVING_IDX { 0 } else { i }, 330, false) };
-            match art {
-                Some(art) => [
-                    std::sync::Arc::new(art_card_img(&art, 1, false)),
-                    std::sync::Arc::new(art_card_img(&art, 1, true)),
-                ],
-                None => {
-                    let (r, g, b) = crate::sky::SWATCHES[i];
-                    [std::sync::Arc::new(shop_card_img(r, g, b, false)), std::sync::Arc::new(shop_card_img(r, g, b, true))]
-                }
-            }
+            art.map_or_else(|| CardLook::orb(crate::sky::SWATCHES[i]), |art| CardLook::art(&art, 1))
     }).clone()
 }
 
-fn get_item_card_cache(cat: i32) -> Option<&'static Vec<[std::sync::Arc<image::RgbaImage>; 2]>> {
-    let make_cache = |colors: &'static [(u8, u8, u8)]| {
-        (0..colors.len()).map(|i| {
-            let (r, g, b) = colors[i];
-            [
-                std::sync::Arc::new(shop_card_img(r, g, b, false)),
-                std::sync::Arc::new(shop_card_img(r, g, b, true)),
-            ]
-        }).collect::<Vec<_>>()
-    };
+fn get_item_card_cache(cat: i32) -> Option<&'static Vec<CardLook>> {
+    let make_cache = |colors: &'static [(u8, u8, u8)]| colors.iter().map(|&colour| CardLook::orb(colour)).collect::<Vec<_>>();
 
     match cat {
         1 => Some(ROPE_CARD_CACHE.get_or_init(|| {
             (0..crate::cosmetics::ROPE_STYLES.len()).map(|i| {
-                match rope_style_art(i) {
-                    Some(art) => {
-                        let k = 3;
-                        [
-                            std::sync::Arc::new(art_card_img(&art, k, false)),
-                            std::sync::Arc::new(art_card_img(&art, k, true)),
-                        ]
-                    }
-                    None => {
-                        let (r, g, b) = crate::cosmetics::ROPE_STYLE_SWATCHES[i];
-                        [
-                            std::sync::Arc::new(shop_card_img(r, g, b, false)),
-                            std::sync::Arc::new(shop_card_img(r, g, b, true)),
-                        ]
-                    }
-                }
+                rope_style_art(i).map_or_else(|| CardLook::orb(crate::cosmetics::ROPE_STYLE_SWATCHES[i]), |art| CardLook::art(&art, 3))
             }).collect()
         })),
         // Upgrades: a plain card; the animated emblem rides on top of it
         // (`shop_slot_icon_*`, see `tick_slot_icons`).
-        4 => Some(UPGRADE_CARD_CACHE.get_or_init(|| {
-            let blank = image::RgbaImage::new(1, 1);
-            (0..crate::profile::PERM_UPGRADES.len()).map(|_| [
-                std::sync::Arc::new(art_card_img(&blank, 1, false)),
-                std::sync::Arc::new(art_card_img(&blank, 1, true)),
-            ]).collect()
-        })),
+        4 => Some(UPGRADE_CARD_CACHE.get_or_init(|| vec![CardLook::Plain; crate::profile::PERM_UPGRADES.len()])),
         2 => Some(BG_CARD_CACHE.get_or_init(|| make_cache(SHOP_BG_COLORS))),
         // SKY: each theme's nebula on the card; LIVING shows the original.
         6 => Some(SKY_CARD_CACHE.get_or_init(|| (0..crate::sky::ITEMS).map(sky_card).collect())),
-        3 => Some(TRAIL_CARD_CACHE.get_or_init(|| (0..SHOP_TRAIL_COLORS.len()).map(|i| [
+        3 => Some(TRAIL_CARD_CACHE.get_or_init(|| (0..SHOP_TRAIL_COLORS.len()).map(|i| CardLook::Whole([
             std::sync::Arc::new(trail_card_img(i, false)),
             std::sync::Arc::new(trail_card_img(i, true)),
-        ]).collect())),
+        ])).collect())),
         // Abilities: the orb in the ability's colour, with its in-run icon on it.
         // Abilities: a plain card; the animated emblem rides on top of it.
-        5 => Some(ABILITY_CARD_CACHE.get_or_init(|| {
-            let blank = image::RgbaImage::new(1, 1);
-            (0..crate::profile::ABILITIES.len()).map(|_| [
-                std::sync::Arc::new(art_card_img(&blank, 1, false)),
-                std::sync::Arc::new(art_card_img(&blank, 1, true)),
-            ]).collect()
-        })),
+        5 => Some(ABILITY_CARD_CACHE.get_or_init(|| vec![CardLook::Plain; crate::profile::ABILITIES.len()])),
         _ => None,
     }
 }
 
 // ── Card image builder ──────────────────────────────────────────────────────
+
+/// The card with nothing on it (plain, selected), built once: the upgrade and ability cards
+/// carry their emblem as an object on top.
+fn plain_card_pair() -> [std::sync::Arc<image::RgbaImage>; 2] {
+    static PAIR: OnceLock<[std::sync::Arc<image::RgbaImage>; 2]> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let blank = image::RgbaImage::new(1, 1);
+        [std::sync::Arc::new(art_card_img(&blank, 1, false)), std::sync::Arc::new(art_card_img(&blank, 1, true))]
+    }).clone()
+}
 
 /// A card carrying pixel art (upscaled by `scale`, nearest) where the orb
 /// would be: cats curled up, ropes as a strip of their tile.
@@ -953,6 +1021,7 @@ pub fn show_categories(c: &mut Canvas) {
     for s in 0..NUM_SLOTS {
         set_visible(c, &format!("shop_slot_{s}"), false);
         set_visible(c, &format!("shop_slot_label_{s}"), false);
+        SlotFace::follow(c, s);
     }
     show_rope_colors(c, false);
     c.clear_effect("shop_preview_trail");
@@ -1095,6 +1164,7 @@ pub fn update_slot_positions(c: &mut Canvas, offset: f32) {
         if let Some(obj) = c.get_game_object_mut(&format!("shop_slot_label_{s}")) {
             obj.position = (slot_x, label_y);
         }
+        SlotFace::follow(c, s);
         // The emblem sits where a card's orb would be.
         if let Some(obj) = c.get_game_object_mut(&format!("shop_slot_icon_{s}")) {
             // Centred by its own size: the Seed Funds coin is smaller.
@@ -1167,25 +1237,18 @@ pub fn update_all_slot_images(c: &mut Canvas, selected: usize, cat: i32) {
     let h = CARD_H as f32;
     let (colors, _) = cat_items(cat);
     let n = colors.len();
-    let char_cache = if cat == 0 { Some(get_card_cache()) } else { None };
-    let item_cache = get_item_card_cache(cat);
+    let looks = if cat == 0 { Some(get_card_cache()) } else { get_item_card_cache(cat) };
     for s in 0..NUM_SLOTS {
         let idx = ((selected as i64 + s as i64 - SLOT_CENTER as i64)
             .rem_euclid(n as i64)) as usize;
-        let img: std::sync::Arc<image::RgbaImage> = if let Some(cache) = char_cache {
-            cache[idx][if s == SLOT_CENTER { 1 } else { 0 }].clone()
-        } else if let Some(cache) = item_cache {
-            cache[idx][if s == SLOT_CENTER { 1 } else { 0 }].clone()
-        } else {
-            let (r, g, b) = colors[idx];
-            std::sync::Arc::new(shop_card_img(r, g, b, s == SLOT_CENTER))
-        };
+        let look = looks.and_then(|looks| looks.get(idx).cloned()).unwrap_or_else(|| CardLook::orb(colors[idx]));
         if let Some(obj) = c.get_game_object_mut(&format!("shop_slot_{s}")) {
-            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None });
+            obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: look.card(s == SLOT_CENTER), color: None });
             // Keep canonical card bounds to avoid any visual size drift during rapid swaps.
             obj.size = (w, h);
             obj.update_image_shape();
         }
+        SlotFace::show(c, s, &look);
     }
 }
 
@@ -1571,8 +1634,7 @@ pub fn init_shop(canvas: &mut Canvas) {
     canvas.set_var("shop_preview_angle",     0.0f32);
     canvas.set_var("shop_instr_restore",     0i32);
 
-    // Pre-warm caches (the upgrade demo clips decode on their own thread)
-    crate::shop_demos::prewarm();
+    // Pre-warm caches (the upgrade demo clips decode as they play: nothing to warm)
     get_card_cache();
     get_cat_card_cache();
 
@@ -2202,7 +2264,6 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
     WebSteps::run_each("shop_skies", (0..crate::sky::THEMES.len()).map(|t| Box::new(move || { let _ = sky_preview_img(t); }) as Box<dyn FnOnce() + Send>).collect());
     let planets = (1..crate::sky::PLANETS.len()).chain([0]).map(|p| (p == 0, Box::new(move || { let _ = planet_preview_img(p); }) as Box<dyn FnOnce() + Send>));
     WebSteps::run_each_after("shop_planets", planets.collect(), sky_built);
-    crate::shop_demos::prewarm();
     WebSteps::run_each("shop_extras", vec![
         Box::new(|| { let _ = extras_preview_img(crate::sky::EVENTS_IDX); }),
         Box::new(|| { let _ = energy_hook_preview(0, SHOP_ROPE_COLORS[0], (ROPE_THICKNESS * 1.6, PREVIEW_ROPE_LEN)); }),
@@ -2491,7 +2552,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
 
     for s in 0..NUM_SLOTS {
         let char_idx = slot_char(0, s);
-        let img = cache[char_idx][if s == SLOT_CENTER { 1 } else { 0 }].clone();
+        let img = cache[char_idx].card(s == SLOT_CENTER);
         let slot_x = VW / 2.0 - w / 2.0 + (s as f32 - SLOT_CENTER as f32) * CARD_SPACING;
         let mut slot = GameObject::new_rect(ctx, format!("shop_slot_{s}").into(),
             Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: img, color: None }),
@@ -2511,6 +2572,7 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
         icon.visible = false;
         scene = scene
             .with_object(format!("shop_slot_{s}"),       slot)
+            .with_object(SlotFace::id(s),                 SlotFace::hidden_object(ctx, s))
             .with_object(format!("shop_slot_icon_{s}"),  icon)
             .with_object(format!("shop_slot_label_{s}"), label);
     }
@@ -2632,4 +2694,31 @@ pub fn buy_selected_upgrade(c: &mut Canvas) {
     }
     // The confirmation replaces the blurb; put the blurb back shortly after.
     c.set_var("shop_instr_restore", 90i32);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The plain card with an item's face over it is the whole card the item used to keep.
+    #[test]
+    fn a_card_face_over_the_plain_card_is_the_whole_card() {
+        let art = image::RgbaImage::from_fn(40, 30, |x, y| image::Rgba([(x * 6) as u8, (y * 8) as u8, 200, if (x + y) % 7 == 0 { 0 } else { 255 }]));
+        // Wider than the card at three times: its face is cut to the card.
+        let wide = image::RgbaImage::from_fn(200, 40, |x, y| image::Rgba([x as u8, 90, (y * 5) as u8, 255]));
+        for selected in [false, true] {
+            let cases = [
+                (CardLook::art(&art, 2), art_card_img(&art, 2, selected)),
+                (CardLook::art(&wide, 3), art_card_img(&wide, 3, selected)),
+                (CardLook::orb((200, 80, 40)), shop_card_img(200, 80, 40, selected)),
+            ];
+            for (case, (look, whole)) in cases.into_iter().enumerate() {
+                let mut drawn = (*look.card(selected)).clone();
+                if let CardLook::Face { picture, at } = &look {
+                    image::imageops::overlay(&mut drawn, &**picture, i64::from(at.0), i64::from(at.1));
+                }
+                assert!(drawn == whole, "case {case}, selected {selected}: the face and plain card differ from the card");
+            }
+        }
+    }
 }

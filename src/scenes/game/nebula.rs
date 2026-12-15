@@ -217,9 +217,9 @@ fn star_rows(h: u32) -> (u32, u32, u32) {
 /// them. `flipped` matches the upside-down sky.
 fn star_overlay(flipped: bool) -> Arc<image::RgbaImage> {
     let build = || {
-        let (w, h) = (VW as u32, VH as u32);
         // The sky's own starfield (the same seed and count), not a second one built here.
         let field = super::build_scene::SkyPictures::starfield();
+        let (w, h) = field.dimensions();
         let (pure_end, blend_end, _) = star_rows(h);
         let mut img = image::RgbaImage::new(w, blend_end);
         for y in 0..blend_end {

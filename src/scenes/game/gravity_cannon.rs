@@ -758,7 +758,7 @@ fn fast_travel_player(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if let Some(obj) = c.get_game_object_mut("warp_flash") {
         obj.size = (VW, VH);
         obj.position = (lx - VW * 0.5, ly - VH * 0.5);
-        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: speed_lines_img(VW as u32, VH as u32, 235).into(), color: None });
+        obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: speed_lines_img(SCREEN_PICTURE.0, SCREEN_PICTURE.1, 235).into(), color: None });
         obj.visible = true;
     }
     c.set_var("cannon_warp_phase", Value::I32(1));

@@ -411,6 +411,48 @@ fn bright_background_2(w: f32, h: f32) -> Image {
     Image { recolor: None, shape: ShapeType::Rectangle(0.0, (w, h), 0.0), image: Arc::clone(arc), color: None }
 }
 
+/// The tutorial's window behind each page's text: only the page on show holds its picture
+/// (19 MB each; the three differ only in their border's colour), built when a page is applied.
+struct TutorialWindow;
+
+impl TutorialWindow {
+    const SIZE: (f32, f32) = (2960.0, 1680.0);
+
+    /// Page `page`'s window picture when `shown`, else an empty one.
+    fn image(page: usize, shown: bool) -> Image {
+        static EMPTY: std::sync::OnceLock<Arc<image::RgbaImage>> = std::sync::OnceLock::new();
+        static SHOWN: Mutex<Option<(usize, Arc<image::RgbaImage>)>> = Mutex::new(None);
+        let picture = if shown {
+            let mut kept = SHOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            match kept.as_ref() {
+                Some((kept_page, picture)) if *kept_page == page => picture.clone(),
+                _ => {
+                    let picture = Arc::new(Self::picture(page));
+                    *kept = Some((page, picture.clone()));
+                    picture
+                }
+            }
+        } else {
+            EMPTY.get_or_init(|| Arc::new(solid(0, 0, 0, 0))).clone()
+        };
+        Image { recolor: None, shape: ShapeType::Rectangle(0.0, Self::SIZE, 0.0), image: picture, color: None }
+    }
+
+    fn picture(page: usize) -> image::RgbaImage {
+        let (w, h) = (Self::SIZE.0 as u32, Self::SIZE.1 as u32);
+        let tint = page as u8;
+        image::RgbaImage::from_fn(w, h, |px, py| {
+            let border = px < 5 || px >= w - 5 || py < 5 || py >= h - 5;
+            let glow = ((py as f32 / h as f32) * 24.0) as u8;
+            if border {
+                image::Rgba([90 + tint * 16, 150 + tint * 8, 230, 255])
+            } else {
+                image::Rgba([15 + glow / 4, 20 + glow / 3, 44 + glow / 2, 235])
+            }
+        })
+    }
+}
+
 fn tutorial_apply_page(c: &mut Canvas, page: i32) {
     let page = page.clamp(0, 2);
     c.set_var("tutorial_page", page);
@@ -429,6 +471,7 @@ fn tutorial_apply_page(c: &mut Canvas, page: i32) {
     for i in 0..3 {
         if let Some(obj) = c.get_game_object_mut(&format!("tutorial_window_{i}")) {
             obj.visible = i == page;
+            obj.set_image(TutorialWindow::image(usize::try_from(i).unwrap_or_default(), i == page));
         }
     }
 
@@ -481,31 +524,13 @@ pub fn build_tutorial_scene(ctx: &mut Context) -> Scene {
         .with_object("tutorial_bg", bg)
         .with_object("tutorial_bg_tint", bg_tint);
 
-    let win_w = 2960.0;
-    let win_h = 1680.0;
+    let (win_w, win_h) = TutorialWindow::SIZE;
     let win_x = VW * 0.5 - win_w * 0.5;
     let win_y = VH * 0.09;
 
     for i in 0..3 {
-        let mut img = image::RgbaImage::new(win_w as u32, win_h as u32);
-        for py in 0..img.height() {
-            for px in 0..img.width() {
-                let border = px < 5 || px >= img.width() - 5 || py < 5 || py >= img.height() - 5;
-                let glow = ((py as f32 / img.height() as f32) * 24.0) as u8;
-                img.put_pixel(
-                    px,
-                    py,
-                    image::Rgba([
-                        if border { 90 + i as u8 * 16 } else { 15 + glow / 4 },
-                        if border { 150 + i as u8 * 8 } else { 20 + glow / 3 },
-                        if border { 230 } else { 44 + glow / 2 },
-                        if border { 255 } else { 235 },
-                    ]),
-                );
-            }
-        }
         let mut win = GameObject::new_rect(ctx, format!("tutorial_window_{i}").into(),
-            Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (win_w, win_h), 0.0), image: img.into(), color: None }),
+            Some(TutorialWindow::image(i, false)),
             (win_w, win_h), (win_x, win_y),
             vec!["ui".into()], (0.0, 0.0), (1.0, 1.0), 0.0);
         win.visible = i == 0;
@@ -3077,4 +3102,19 @@ pub fn build_boss_order_scene(ctx: &mut Context) -> Scene {
             });
             canvas.register_custom_event("bo_back".into(), |c| crate::transition::go(c, "menu"));
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page on show holds its window picture (kept while it shows); the others hold nothing.
+    #[test]
+    fn only_the_tutorial_page_on_show_holds_its_window() {
+        let shown = TutorialWindow::image(1, true);
+        assert_eq!(shown.image.dimensions(), (2960, 1680));
+        assert_eq!(*shown.image.get_pixel(0, 0), image::Rgba([106, 158, 230, 255]));
+        assert!(Arc::ptr_eq(&shown.image, &TutorialWindow::image(1, true).image));
+        assert_eq!(TutorialWindow::image(0, false).image.dimensions(), (1, 1));
+    }
 }

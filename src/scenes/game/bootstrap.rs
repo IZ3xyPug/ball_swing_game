@@ -288,8 +288,7 @@ fn simple_pool(ctx: &mut Context, scene: Scene, prefix: &str, size: usize,
 
 pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
     // ── Background images ────────────────────────────────────────────────
-    let bg_texture_w = VW as u32;
-    let bg_texture_h = VH as u32;
+    let (bg_texture_w, bg_texture_h) = SCREEN_PICTURE;
     let bg_zone_start = image::load_from_memory(ASSET_AURORA_EARTH_GIF)
         .map(|img| {
             image::imageops::resize(
@@ -300,14 +299,16 @@ pub fn build_scene_objects(ctx: &mut Context) -> (Scene, PoolSets) {
             )
         })
         .unwrap_or_else(|_| gradient_rect(bg_texture_w, bg_texture_h, C_SKY_TOP, C_SKY_BOT));
+    // One picture for both skies (each `into` made its own copy).
+    let bg_zone_start = std::sync::Arc::new(bg_zone_start);
 
     let mut bg = GameObject::new_rect(ctx, "bg".into(),
-        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone(), color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     bg.ignore_zoom = true;
 
     let mut bg_space = GameObject::new_rect(ctx, "bg_space".into(),
-        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start.clone().into(), color: None }),
+        Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: bg_zone_start, color: None }),
         (VW, VH), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
     bg_space.ignore_zoom = true;
     bg_space.visible = false;

@@ -12,9 +12,7 @@ pub fn tick_background(
     prev_bg_theme: &mut Option<(bool, usize, bool, bool, bool)>,
     bg_scale_smooth: &mut f32,
     bg_zone_start: &Arc<image::RgbaImage>,
-    bg_zone_start_vivid: &Arc<image::RgbaImage>,
     bg_zone_start_flip: &Arc<image::RgbaImage>,
-    bg_zone_start_vivid_flip: &Arc<image::RgbaImage>,
 ) {
     let reach = ScreenReach::of(c);
     let s = st.lock().unwrap();
@@ -30,7 +28,6 @@ pub fn tick_background(
     let sky_drop = c.get_f32("boss_sky_drop");
     let sky_drop = sky_drop + (drop_target - sky_drop) * 0.04;
     c.set_var("boss_sky_drop", sky_drop);
-    let vivid = c.get_bool("bg_vivid");
 
     // Parallax panels (bg_space, bg_stars_b) are fully managed by the parallax block.
     if in_space_mode {
@@ -88,14 +85,10 @@ pub fn tick_background(
         }
     }
 
-    // Key includes in_space_mode so background updates on space entry/exit.
-    let bg_sel = match c.get_var("player_bg_selected") {
-        Some(Value::I32(v)) => v.max(0) as usize,
-        _ => 0,
-    }.min(4);
-    // The planet is part of the sky picture: a new one re-applies it.
-    let planet = c.get_i32("sky_planet_shown").max(0) as usize;
-    let key = (dark, bg_sel + planet * 100, vivid, flipped, in_space_mode);
+    // Key includes in_space_mode so background updates on space entry/exit. The picture itself
+    // is in it: a background colour's or planet's sky can arrive after the run began.
+    let picture = Arc::as_ptr(if flipped { bg_zone_start_flip } else { bg_zone_start }) as usize;
+    let key = (dark, picture, false, flipped, in_space_mode);
     if *prev_bg_theme == Some(key) { return; }
     *prev_bg_theme = Some(key);
 
@@ -110,9 +103,7 @@ pub fn tick_background(
         let image_data: Arc<image::RgbaImage> = if dark {
             Arc::new(image::RgbaImage::from_pixel(4, 4, image::Rgba([4, 4, 8, 255])))
         } else if flipped {
-            if vivid { bg_zone_start_vivid_flip.clone() } else { bg_zone_start_flip.clone() }
-        } else if vivid {
-            bg_zone_start_vivid.clone()
+            bg_zone_start_flip.clone()
         } else {
             bg_zone_start.clone()
         };

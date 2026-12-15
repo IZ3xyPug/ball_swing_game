@@ -124,6 +124,8 @@ pub fn planet_of(c: &quartz::Canvas) -> usize { (c.get_i32(PLANET_VAR).max(0) as
 pub fn prewarm_planet(c: &quartz::Canvas) {
     let planet = planet_of(c);
     let bg_sel = (c.get_i32("player_bg_selected").max(0) as usize).min(crate::shop::SHOP_BG_COLORS.len() - 1);
+    // Earth's sky in this background colour (only the picked colour's is kept).
+    if planet == 0 { crate::scenes::game::build_scene::Palette::want(bg_sel); }
     crate::scenes::game::build_scene::prewarm_sky(planet, bg_sel);
     crate::scenes::game::nebula::NebulaAhead::build(c);
     if planet == 0 { crate::scenes::game::planet::prewarm(bg_sel); }
@@ -134,10 +136,10 @@ pub fn prewarm_planet(c: &quartz::Canvas) {
 pub fn planet_thumbnail(i: usize, w: u32) -> image::RgbaImage {
     // EARTH as the game draws it (the photo's clouds over its ocean), not the
     // bare photo, which is all cloud.
-    let p = if i == 0 { (*crate::scenes::game::build_scene::earth_day_sky(0)).clone() } else { planet_photo(i) };
+    let p = if i == 0 { crate::scenes::game::build_scene::earth_day_sky(0) } else { std::sync::Arc::new(planet_photo(i)) };
     let (pw, ph) = p.dimensions();
     let y0 = ph * 45 / 100;
-    let crop = image::imageops::crop_imm(&p, 0, y0, pw, ph - y0).to_image();
+    let crop = image::imageops::crop_imm(&*p, 0, y0, pw, ph - y0).to_image();
     let h = (w as f32 * crop.height() as f32 / pw as f32).round() as u32;
     image::imageops::resize(&crop, w, h.max(1), image::imageops::FilterType::Triangle)
 }
@@ -145,10 +147,10 @@ pub fn planet_thumbnail(i: usize, w: u32) -> image::RgbaImage {
 /// A planet for its shop CARD: the middle half of its horizon, taller than
 /// the preview's wide strip so it fills the card's picture space.
 pub fn planet_card_art(i: usize, w: u32) -> image::RgbaImage {
-    let p = if i == 0 { (*crate::scenes::game::build_scene::earth_day_sky(0)).clone() } else { planet_photo(i) };
+    let p = if i == 0 { crate::scenes::game::build_scene::earth_day_sky(0) } else { std::sync::Arc::new(planet_photo(i)) };
     let (pw, ph) = p.dimensions();
     let (x0, y0) = (pw / 4, ph * 52 / 100);
-    let crop = image::imageops::crop_imm(&p, x0, y0, pw / 2, ph - y0).to_image();
+    let crop = image::imageops::crop_imm(&*p, x0, y0, pw / 2, ph - y0).to_image();
     let h = (w as f32 * crop.height() as f32 / crop.width() as f32).round() as u32;
     image::imageops::resize(&crop, w, h.max(1), image::imageops::FilterType::Triangle)
 }

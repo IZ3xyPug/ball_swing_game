@@ -70,8 +70,8 @@ fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
 /// its top edge.
 pub fn night_image(bg_sel: usize) -> image::RgbaImage {
     let day = crate::scenes::game::build_scene::earth_day_sky(bg_sel);
-    // Its rows TOP_ROW..VH, at half size.
-    let top_px = TOP_ROW as u32;
+    // Its rows TOP_ROW..VH (screen rows; the picture is smaller than the screen), at half size.
+    let top_px = (TOP_ROW * day.height() as f32 / VH) as u32;
     let band = image::imageops::crop_imm(&*day, 0, top_px, day.width(), day.height() - top_px).to_image();
     let band = image::imageops::resize(&band, IMG_W, IMG_H, image::imageops::FilterType::Triangle);
     let top = (TOP_ROW / 2.0) as u32;

@@ -87,6 +87,71 @@ struct Hangar {
     screen_frame: Option<usize>,
     /// Game frames since the station opened (drives the screen loop).
     frame: u64,
+    /// The next station's length in tiles: only its outside is built ahead (`Outside`).
+    next_tiles: usize,
+}
+
+impl Hangar {
+    /// The run's next random number.
+    fn roll(&mut self) -> u32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        self.rng
+    }
+
+    /// Picks the next station's length and starts building its outside. A hangar bay at each
+    /// end, 4 to 6 corridor bays between: 12,800 - 16,000 px.
+    fn pick_next_length(&mut self) {
+        self.next_tiles = 2 * HB_TILES + 4 + (self.roll() % 3) as usize;
+        Outside::warm(self.next_tiles);
+    }
+}
+
+/// The station's outside (`outer`) for the next station's length only. Every length the
+/// stations come in, built ahead, held 132 pictures (87 MB) for one station at a time.
+struct Outside;
+
+impl Outside {
+    fn wanted_slot() -> &'static std::sync::atomic::AtomicUsize {
+        static WANTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        &WANTED
+    }
+
+    fn ready_slot() -> &'static std::sync::atomic::AtomicUsize {
+        static READY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        &READY
+    }
+
+    /// The length whose outside is wanted next.
+    fn wanted() -> usize { Self::wanted_slot().load(std::sync::atomic::Ordering::Acquire) }
+
+    /// Whether the outside for a station `tiles` long is built.
+    fn is_ready(tiles: usize) -> bool { Self::ready_slot().load(std::sync::atomic::Ordering::Acquire) == tiles }
+
+    /// Builds the outside for a station `tiles` long off the game thread (on the web a job per
+    /// piece); once it is in, other lengths' pieces are let go.
+    fn warm(tiles: usize) {
+        use quartz::background::Background;
+        if Self::wanted_slot().swap(tiles, std::sync::atomic::Ordering::AcqRel) == tiles {
+            return;
+        }
+        if !Background::has_threads() {
+            for piece in Piece::outside_of(tiles) {
+                Background::run("hangar_piece", move || { if Self::wanted() == tiles { let _ = piece.built(); } });
+            }
+        }
+        Background::run("hangar_outer", move || { Self::build_now(tiles); });
+    }
+
+    /// Builds it here (for a station `tiles` long), unless another length is wanted by now.
+    fn build_now(tiles: usize) {
+        if Self::wanted() != tiles {
+            return;
+        }
+        let _ = outer(tiles);
+        Self::ready_slot().store(tiles, std::sync::atomic::Ordering::Release);
+    }
 }
 
 /// Set once the background warm-up has built every piece of art. A station
@@ -109,13 +174,17 @@ fn state() -> &'static Mutex<Hangar> {
 pub fn reset() {
     // `HANGAR_NOW=1`: the first one straight away (testing).
     let first = if std::env::var("HANGAR_NOW").is_ok() { 0.0 } else { HANGAR_FIRST };
-    *state().lock().unwrap() = Hangar { next_at: first, span: None, rng: 0x9A46_A511, ..Default::default() };
+    {
+        let mut hangar = state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *hangar = Hangar { next_at: first, span: None, rng: 0x9A46_A511, ..Default::default() };
+        hangar.pick_next_length();
+    }
     // Testing (`HANGAR_NOW`): build it right here, so a capture is the same
     // every run rather than waiting on the background thread's timing.
     if std::env::var("HANGAR_NOW").is_ok() {
         let _ = art();
         let _ = super::hangar_screen::frames();
-        for t in 10..=12 { let _ = outer(t); }
+        Outside::build_now(Outside::wanted());
         WARM_READY.store(true, std::sync::atomic::Ordering::Release);
     }
     // Build the art now, off the game thread, so the first hangar is ready.
@@ -132,10 +201,6 @@ pub fn reset() {
         let _ = art();
         let _ = super::hangar_screen::frames();
         if std::env::var("HANGAR_WARM_LOG").is_ok() { eprintln!("hangar warm: art {:.2}s", t0.elapsed().as_secs_f32()); }
-        for t in 10..=12 {
-            let _ = outer(t);
-            if std::env::var("HANGAR_WARM_LOG").is_ok() { eprintln!("hangar warm: outer({t}) at {:.2}s", t0.elapsed().as_secs_f32()); }
-        }
         WARM_READY.store(true, std::sync::atomic::Ordering::Release);
     });
     });
@@ -1488,7 +1553,13 @@ fn outer(tiles: usize) -> Arc<Vec<[Arc<Img>; 4]>> {
         [0usize, 1, 3, 4].map(|band| Piece::Outer { tiles, tile, band }.built())
     }).collect();
     let v = Arc::new(v);
-    m.lock().unwrap().insert(tiles, v.clone());
+    let keep = |t: usize| t == tiles || t == Outside::wanted();
+    {
+        let mut kept = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.retain(|&t, _| keep(t));
+        kept.insert(tiles, v.clone());
+    }
+    Piece::let_go(keep);
     v
 }
 
@@ -1511,9 +1582,6 @@ enum Piece {
 }
 
 impl Piece {
-    /// The bay lengths the warm-up builds the outside for.
-    const WARM_LENGTHS: std::ops::RangeInclusive<usize> = 10..=12;
-
     fn render(self) -> Img {
         let (a, b) = BANDS[2];
         match self {
@@ -1539,18 +1607,31 @@ impl Piece {
         }
     }
 
-    fn built(self) -> Arc<Img> {
+    fn store() -> std::sync::MutexGuard<'static, std::collections::HashMap<Piece, Arc<Img>>> {
         static BUILT: OnceLock<Mutex<std::collections::HashMap<Piece, Arc<Img>>>> = OnceLock::new();
-        let built = BUILT.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
-        if let Some(done) = built.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&self) {
+        BUILT.get_or_init(|| Mutex::new(std::collections::HashMap::new())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Forgets the outside pieces of every length `keep` turns down.
+    fn let_go(keep: impl Fn(usize) -> bool) {
+        Self::store().retain(|piece, _| match piece { Piece::Outer { tiles, .. } => keep(*tiles), _ => true });
+    }
+
+    /// The pieces of the outside of a station `tiles` long.
+    fn outside_of(tiles: usize) -> Vec<Piece> {
+        (0..tiles).flat_map(|tile| [0, 1, 3, 4].map(|band| Piece::Outer { tiles, tile, band })).collect()
+    }
+
+    fn built(self) -> Arc<Img> {
+        if let Some(done) = Self::store().get(&self) {
             return done.clone();
         }
         // Rendered outside the lock, so pieces on other threads are not held up.
         let fresh = Arc::new(self.render());
-        built.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(self).or_insert(fresh).clone()
+        Self::store().entry(self).or_insert(fresh).clone()
     }
 
-    /// Every piece `art` and the warmed `outer` lengths are made of, in the order `art` asks.
+    /// Every piece `art` is made of, in the order it asks.
     fn warm_list() -> Vec<Piece> {
         let tile = |i: usize| (i as f32 * TILE_W).to_bits();
         let corridor = [HB_TILES as f32 * TILE_W, (HB_TILES as f32 + 1.0) * TILE_W].map(f32::to_bits);
@@ -1563,14 +1644,12 @@ impl Piece {
         pieces.extend((0..HB_TILES).map(|i| Piece::Back(bay_out(i))));
         pieces.extend((0..END_BANDS.len()).flat_map(|band| [Piece::Mouth(band), Piece::MouthFlipped(band)]));
         pieces.push(Piece::EntranceOver);
-        for tiles in Self::WARM_LENGTHS {
-            pieces.extend((0..tiles).flat_map(|tile| [0, 1, 3, 4].map(|band| Piece::Outer { tiles, tile, band })));
-        }
         pieces
     }
 
     /// The web's warm-up: a job per piece and per screen frame, then one that
-    /// gathers them (all built by then) and opens the stations.
+    /// gathers them (all built by then) and opens the stations. The outside
+    /// is `Outside::warm`'s.
     fn queue_warm_up() {
         use quartz::background::Background;
         for piece in Self::warm_list() {
@@ -1582,7 +1661,6 @@ impl Piece {
         Background::run("hangar_warm", || {
             let _ = art();
             let _ = super::hangar_screen::frames();
-            for tiles in Self::WARM_LENGTHS { let _ = outer(tiles); }
             WARM_READY.store(true, std::sync::atomic::Ordering::Release);
         });
     }
@@ -1641,8 +1719,15 @@ fn place(c: &mut Canvas, id: &str, img: Arc<Img>, x: f32, y: f32, w: f32, h: f32
 
 fn hide(c: &mut Canvas) {
     { let mut h = state().lock().unwrap(); h.queue.clear(); h.back.clear(); h.screens.clear(); h.screen_frame = None; }
+    static NOTHING: OnceLock<Arc<Img>> = OnceLock::new();
+    let nothing = NOTHING.get_or_init(|| Arc::new(Img::new(1, 1)));
     for id in ids() {
-        if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
+        let Some(o) = c.get_game_object_mut(&id) else { continue };
+        o.visible = false;
+        // The outside is built per station length: the hidden pieces let theirs go.
+        if ["gear_up", "top", "bot", "gear_dn"].iter().any(|part| id.starts_with(&format!("hangar_{part}_"))) {
+            o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, o.size, 0.0), image: nothing.clone(), color: None });
+        }
     }
 }
 
@@ -1848,19 +1933,17 @@ pub fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if px > x + len + VW * 2.0 {
             let mut h = state().lock().unwrap();
             h.span = None;
-            let r = { h.rng ^= h.rng << 13; h.rng ^= h.rng >> 17; h.rng ^= h.rng << 5; h.rng };
+            let r = h.roll();
             let k = (r % 10_000) as f32 / 10_000.0;
             h.next_at = dist + HANGAR_GAP.0 + (HANGAR_GAP.1 - HANGAR_GAP.0) * k;
+            h.pick_next_length();
             drop(h);
             hide(c);
         }
         return;
     }
-    if (pressed || due) && WARM_READY.load(std::sync::atomic::Ordering::Acquire) {
-        let r = { let mut h = state().lock().unwrap(); h.rng ^= h.rng << 13; h.rng ^= h.rng >> 17; h.rng ^= h.rng << 5; h.rng };
-        // A hangar bay at each end, 4 to 6 corridor bays between: 12,800 -
-        // 16,000 px.
-        let tiles = 2 * HB_TILES + 4 + (r % 3) as usize;
+    let tiles = state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).next_tiles;
+    if (pressed || due) && WARM_READY.load(std::sync::atomic::Ordering::Acquire) && Outside::is_ready(tiles) {
         open(c, px + HANGAR_AHEAD, tiles);
     }
 }

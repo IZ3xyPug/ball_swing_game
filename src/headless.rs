@@ -227,11 +227,12 @@ fn build_canvas(ctx: &mut prism::Context, start_minute: f32) -> Canvas {
         );
     }
     // Looks for captures: HEADLESS_CHAR / HEADLESS_ROPE_STYLE /
-    // HEADLESS_ROPE_COLOR (indices), applied before the game scene builds.
+    // HEADLESS_ROPE_COLOR / HEADLESS_BG (indices), applied before the game scene builds.
     for (env, var) in [
         ("HEADLESS_CHAR", "player_char_selected"),
         ("HEADLESS_ROPE_STYLE", "player_rope_style_selected"),
         ("HEADLESS_ROPE_COLOR", "player_rope_selected"),
+        ("HEADLESS_BG", "player_bg_selected"),
     ] {
         if let Some(v) = std::env::var(env).ok().and_then(|v| v.parse::<i32>().ok()) {
             canvas.set_var(var, v);

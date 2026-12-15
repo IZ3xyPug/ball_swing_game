@@ -8,8 +8,11 @@
 //! in `assets/upgrade_demos/<upgrade id>.gif`.
 
 use quartz::*;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use image::AnimationDecoder;
+use web_time::{Duration, Instant};
 
 use crate::constants::*;
 
@@ -17,6 +20,8 @@ use crate::constants::*;
 pub const DEMO_SIZE: (f32, f32) = (1040.0, 585.0);
 pub const DEMO_POS: (f32, f32) = (VW * 0.5 - 520.0, 1545.0);
 const DEMO_FPS: f32 = 15.0;
+/// Frames one tick may decode to catch up after a slow frame; past this the clip runs late.
+const CATCH_UP_FRAMES: u32 = 4;
 
 /// The clip for an upgrade id.
 fn demo_bytes(id: &str) -> Option<&'static [u8]> {
@@ -32,61 +37,60 @@ fn demo_bytes(id: &str) -> Option<&'static [u8]> {
     })
 }
 
-/// Every clip, decoded once (its frames are shared Arcs, so a clone is cheap).
-fn cache() -> &'static Mutex<HashMap<String, Option<AnimatedSprite>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<AnimatedSprite>>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
+/// The selected upgrade's clip, decoded a frame at a time as it plays.
+///
+/// The clips were decoded whole and kept, every frame enlarged to the panel: 1.5 GB of pictures
+/// (the 20 s FLARE WARD clip alone 733 MB), which made an iPhone's browser reload the page. Now
+/// only the frame on show is held, at the clip's own 480x270, drawn to the panel by the GPU with
+/// hard pixels, which is how the enlarged frames were made, so the clip looks the same.
+struct DemoPlayer {
+    id: &'static str,
+    bytes: &'static [u8],
+    frames: image::Frames<'static>,
+    due: Instant,
 }
 
-/// The clips as they are decoded.
-struct DemoClips;
+impl DemoPlayer {
+    fn start(id: &'static str) -> Option<Self> {
+        let bytes = demo_bytes(id)?;
+        Some(Self { id, bytes, frames: Self::frames(bytes)?, due: Instant::now() })
+    }
 
-impl DemoClips {
-    fn keep(id: &str, clip: Option<AnimatedSprite>) {
-        if let Ok(mut clips) = cache().lock() {
-            clips.insert(id.to_string(), clip);
+    fn frames(bytes: &'static [u8]) -> Option<image::Frames<'static>> {
+        let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+        Some(decoder.into_frames())
+    }
+
+    /// The frame now due, if one is: decodes every frame that came due since the last (a GIF
+    /// frame draws over the one before it), from the top again at the end.
+    fn due_frame(&mut self) -> Option<Arc<image::RgbaImage>> {
+        let now = Instant::now();
+        let step = Duration::from_secs_f32(1.0 / DEMO_FPS);
+        let mut shown = None;
+        let mut decoded = 0;
+        while self.due <= now && decoded < CATCH_UP_FRAMES {
+            let frame = match self.frames.next() {
+                Some(frame) => frame,
+                None => {
+                    self.frames = Self::frames(self.bytes)?;
+                    self.frames.next()?
+                }
+            };
+            shown = Some(frame.ok()?.into_buffer());
+            decoded += 1;
+            self.due += step;
         }
+        if self.due <= now {
+            self.due = now + step;
+        }
+        let shown = Arc::new(shown?);
+        quartz::set_pixel_art(&shown, true);
+        Some(shown)
     }
 }
 
-/// Decode every clip off the game thread. A clip is a megabyte or two of
-/// GIF whose every frame is resized to the panel, which took long enough to
-/// freeze the carousel the first time each upgrade was scrolled onto.
-/// On the web a frame per step: the seven clips whole held the page for 2.4 s
-/// as the shop opened. Started with the menu; idempotent.
-pub fn prewarm() {
-    static STARTED: OnceLock<()> = OnceLock::new();
-    if STARTED.set(()).is_err() { return; }
-    crate::web_steps::WebSteps::run("shop_demo_clips", || {
-        let mut waiting = crate::profile::PERM_UPGRADES.iter().map(|u| u.id).collect::<Vec<_>>().into_iter();
-        let mut current: Option<(&'static str, crate::stepped_gif::SteppedGif)> = None;
-        move || {
-            if current.is_none() {
-                let Some(id) = waiting.next() else { return true };
-                let gif = demo_bytes(id).and_then(|bytes| crate::stepped_gif::SteppedGif::new(bytes, DEMO_SIZE));
-                let Some(gif) = gif else {
-                    DemoClips::keep(id, None);
-                    return false;
-                };
-                current = Some((id, gif));
-            }
-            let Some((_, gif)) = current.as_mut() else { return false };
-            let stepped = gif.step(|_| {});
-            if stepped != Ok(false) {
-                if let Some((id, gif)) = current.take() {
-                    DemoClips::keep(id, stepped.ok().and_then(|_| gif.finish(DEMO_FPS)));
-                }
-            }
-            false
-        }
-    });
-}
-
-/// The clip for `id` if it has been decoded yet; never blocks on a decode.
-/// `None` = not ready, `Some(None)` = this upgrade has no clip.
-fn demo_sprite(id: &str) -> Option<Option<AnimatedSprite>> {
-    prewarm();
-    cache().lock().unwrap().get(id).cloned()
+thread_local! {
+    static PLAYER: RefCell<Option<DemoPlayer>> = const { RefCell::new(None) };
 }
 
 /// The panel's objects, for `shop::extend_with_shop`.
@@ -109,26 +113,26 @@ pub fn tick_demo(c: &mut Canvas) {
         && crate::shop::is_upgrade_category(c.get_i32("shop_active_category"));
     let idx = c.get_i32("shop_selected").max(0) as usize;
     let id = crate::profile::PERM_UPGRADES.get(idx).map(|u| u.id).unwrap_or("");
-    // Still decoding: hide the panel (rather than leave the last upgrade's
-    // clip up under this one's name) and look again next frame.
-    let ready = if on { demo_sprite(id) } else { Some(None) };
-    let Some(sprite) = ready else {
-        for n in ["shop_demo_frame", "shop_demo"] {
-            if let Some(o) = c.get_game_object_mut(n) { o.visible = false; }
+    let frame = PLAYER.with(|player| {
+        let mut player = player.borrow_mut();
+        if !on || demo_bytes(id).is_none() {
+            // Off the page the clip's decoder and frame are let go.
+            *player = None;
+            return None;
         }
-        c.set_var("shop_demo_shown", -2i32);
-        return;
-    };
-    let show = sprite.is_some();
+        // A new selection starts its clip from the top.
+        if player.as_ref().is_none_or(|playing| playing.id != id) {
+            let id = crate::profile::PERM_UPGRADES[idx].id;
+            *player = DemoPlayer::start(id);
+            if let Some(o) = c.get_game_object_mut("shop_demo") { o.animated_sprite = None; }
+        }
+        player.as_mut().map(|playing| playing.due_frame())
+    });
+    let show = frame.is_some();
     for n in ["shop_demo_frame", "shop_demo"] {
         if let Some(o) = c.get_game_object_mut(n) { o.visible = show; }
     }
-    // A new selection starts its clip from the top.
-    let key = if show { idx as i32 } else { -1 };
-    if c.get_i32("shop_demo_shown") != key || c.get_var("shop_demo_shown").is_none() {
-        c.set_var("shop_demo_shown", key);
-        if let (Some(s), Some(o)) = (sprite, c.get_game_object_mut("shop_demo")) {
-            o.set_animation(s);
-        }
+    if let (Some(Some(picture)), Some(o)) = (frame, c.get_game_object_mut("shop_demo")) {
+        o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, DEMO_SIZE, 0.0), image: picture, color: None });
     }
 }

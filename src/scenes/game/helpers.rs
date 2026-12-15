@@ -30,6 +30,17 @@ pub fn play_death_sound(c: &mut Canvas) {
     c.play_sound_bytes_with(asset, SoundOptions::new().volume(vol));
 }
 
+/// A PixelLab frame at its own size when it is square (the GPU scales it to `size`), else
+/// enlarged as `pl_image` does: a picture is cropped to its quad's shape, not stretched.
+fn pl_image_native(bytes: &'static [u8], size: f32) -> Option<image::RgbaImage> {
+    let src = image::load_from_memory(bytes).ok()?.to_rgba8();
+    if src.width() == src.height() {
+        return Some(src);
+    }
+    let d = size.round().max(2.0) as u32;
+    Some(image::imageops::resize(&src, d, d, image::imageops::FilterType::Nearest))
+}
+
 /// Decode a PixelLab PNG to an image scaled to `size`, nearest-neighbour.
 ///
 /// NEAREST, not a smooth filter: these are pixel art generated at 128px and
@@ -176,12 +187,16 @@ pub fn pl_sprite(frames: &[&'static [u8]], size: f32, fps: f32) -> Option<Animat
     if let Some(template) = templates.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
         return Some(template.clone());
     }
+    // Kept at the art's own size (128 px) and drawn with hard pixels: the GPU's nearest
+    // sampling is the nearest resize these frames used to get here. Enlarged on the CPU to
+    // the drawn size, the bosses' frames held 255 MB on the profile screen.
     let decoded: Vec<image::RgbaImage> =
-        frames.iter().filter_map(|b| pl_image(b, size)).collect();
+        frames.iter().filter_map(|b| pl_image_native(b, size)).collect();
     if decoded.len() != frames.len() {
         return None;
     }
     let template = AnimatedSprite::from_frames(decoded, (size, size), fps);
+    template.mark_frames(true);
     templates.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, template.clone());
     Some(template)
 }

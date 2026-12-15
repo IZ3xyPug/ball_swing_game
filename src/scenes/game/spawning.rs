@@ -14,10 +14,7 @@ static GWELLON_TEMPLATE: OnceLock<AnimatedSprite> = OnceLock::new();
 static COMET_TEMPLATE: OnceLock<AnimatedSprite> = OnceLock::new();
 
 pub fn comet_template() -> AnimatedSprite {
-    COMET_TEMPLATE.get_or_init(|| {
-        AnimatedSprite::new(include_bytes!("../../../assets/comet.gif"), (COMET_SIZE, COMET_SIZE), COMET_FPS)
-            .expect("comet.gif decode")
-    }).clone()
+    COMET_TEMPLATE.get_or_init(|| CometAssets::sprite_now().expect("comet.gif decode")).clone()
 }
 
 fn gwellon_template() -> AnimatedSprite {
@@ -158,9 +155,20 @@ impl CometAssets {
     }
 
     fn new() -> Self {
-        let gif = if COMET_TEMPLATE.get().is_some() { None }
-            else { crate::stepped_gif::SteppedGif::new(include_bytes!("../../../assets/comet.gif"), (COMET_SIZE, COMET_SIZE)) };
+        let gif = if COMET_TEMPLATE.get().is_some() { None } else { Self::decode() };
         Self { gif, warnings: vec![warn_img_dark, warn_img_light, warn_img_dark_explode, warn_img_light_explode] }
+    }
+
+    /// The comet's GIF, its frames at their own size (pixel art: the GPU enlarges them).
+    fn decode() -> Option<crate::stepped_gif::SteppedGif> {
+        crate::stepped_gif::SteppedGif::pixel_art(include_bytes!("../../../assets/comet.gif"), (COMET_SIZE, COMET_SIZE))
+    }
+
+    /// The comet's animation decoded here and now (a comet came before the warm-up had it).
+    fn sprite_now() -> Option<AnimatedSprite> {
+        let mut decode = Self::decode()?;
+        while !decode.step(|_| {}).ok()? {}
+        decode.finish(COMET_FPS)
     }
 
     /// Decodes one GIF frame or one warning picture; true once all are in.

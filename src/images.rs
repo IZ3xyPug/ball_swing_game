@@ -156,6 +156,65 @@ impl StarSplit {
     }
 }
 
+/// The sky's stars: placed and lit as `quartz::star_field` places them over the whole VW x VH
+/// screen, drawn into a smaller picture. Each star keeps its brightness (a picture pixel takes
+/// the brightest screen pixel it covers), where a filtered shrink would dim the one-pixel stars.
+pub struct SkyStars;
+
+impl SkyStars {
+    const SEED: u64 = 0xCAFE_BABE;
+
+    /// The starfield `width` x `height` pixels big.
+    pub fn field((width, height): (u32, u32)) -> image::RgbaImage {
+        let (screen_w, screen_h) = (VW as u32, VH as u32);
+        let mut img = image::RgbaImage::from_pixel(width, height, image::Rgba([5, 5, 15, 255]));
+        let mut state = Self::SEED;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..STARFIELD_STAR_COUNT {
+            let x = (next() % u64::from(screen_w)) as i32;
+            let y = (next() % u64::from(screen_h)) as i32;
+            let brightness = 100 + (next() % 156) as u8;
+            let size_roll = next() % 100;
+            let radius: i32 = if size_roll < 70 { 0 } else if size_roll < 92 { 1 } else { 2 };
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    let (sx, sy) = (x + dx, y + dy);
+                    let dist = ((dx * dx + dy * dy) as f32).sqrt();
+                    if sx < 0 || sy < 0 || sx >= screen_w as i32 || sy >= screen_h as i32 || dist > radius as f32 + 0.5 {
+                        continue;
+                    }
+                    let lit = (f32::from(brightness) * (1.0 - dist / (radius as f32 + 1.0))).min(255.0) as u8;
+                    let at = img.get_pixel_mut(sx as u32 * width / screen_w, sy as u32 * height / screen_h);
+                    for (channel, value) in [lit, lit, lit.saturating_add(20)].into_iter().enumerate() {
+                        at[channel] = at[channel].max(value);
+                    }
+                }
+            }
+        }
+        img
+    }
+}
+
+/// Texels per world unit in the boss arenas' generated pictures (danger zones, gravity wells):
+/// the boss camera's zoom, so one texel is about one pixel of a 4K screen. A texel per world unit
+/// held 41 MB for the Colossus's four danger zones alone.
+pub const ARENA_TEXELS_PER_UNIT: f32 = BOSS_CAM_ZOOM;
+
+/// A boss arena's generated picture, sized by `ARENA_TEXELS_PER_UNIT`.
+pub struct ArenaPicture;
+
+impl ArenaPicture {
+    /// The side in texels of a round picture `radius` world units across its half.
+    pub fn side(radius: u32) -> u32 {
+        ((radius * 2) as f32 * ARENA_TEXELS_PER_UNIT).round().max(2.0) as u32
+    }
+}
+
 pub fn solid(r: u8, g: u8, b: u8, a: u8) -> image::RgbaImage {
     let mut img = image::RgbaImage::new(1, 1);
     img.put_pixel(0, 0, image::Rgba([r, g, b, a]));
@@ -170,10 +229,10 @@ pub fn solid(r: u8, g: u8, b: u8, a: u8) -> image::RgbaImage {
 /// (alpha 255) so it reads as "this area will be hit" during a boss telegraph.
 /// `radius` is in pixels (the full diameter is 2×radius).
 pub fn danger_zone(radius: u32, r: u8, g: u8, b: u8) -> image::RgbaImage {
-    let d = (radius * 2).max(2) as u32;
+    let d = ArenaPicture::side(radius);
     let mut img = image::RgbaImage::new(d, d);
-    let c = radius as f32;
-    let ring_w = 6.0f32;
+    let c = d as f32 * 0.5;
+    let ring_w = 6.0 * ARENA_TEXELS_PER_UNIT;
     for py in 0..d {
         for px in 0..d {
             let dx = px as f32 - c + 0.5;
@@ -477,9 +536,9 @@ pub fn conductor_bar_segment(w: u32, h: u32, rgb: (u8, u8, u8)) -> image::RgbaIm
 /// faint concentric rings and a bright core, so the player can see the area the
 /// head's gravity reaches. `radius` is in pixels.
 pub fn gravity_well_img(radius: u32, r: u8, g: u8, b: u8) -> image::RgbaImage {
-    let d = (radius * 2).max(2) as u32;
+    let d = ArenaPicture::side(radius);
     let mut img = image::RgbaImage::new(d, d);
-    let c = radius as f32;
+    let c = d as f32 * 0.5;
     for py in 0..d {
         for px in 0..d {
             let dx = px as f32 - c + 0.5;
@@ -487,7 +546,7 @@ pub fn gravity_well_img(radius: u32, r: u8, g: u8, b: u8) -> image::RgbaImage {
             let dist = (dx * dx + dy * dy).sqrt();
             if dist <= c {
                 let a = if dist < c * 0.08 { 200 }
-                    else if (dist as i32 % 260) < 14 { 110 }
+                    else if ((dist / ARENA_TEXELS_PER_UNIT) as i32 % 260) < 14 { 110 }
                     else { 24 };
                 img.put_pixel(px, py, image::Rgba([r, g, b, a]));
             }
@@ -1640,4 +1699,37 @@ pub fn serpent_tail_cached(size: u32, burn_step: u32) -> Arc<image::RgbaImage> {
             .or_insert_with(|| Arc::new(serpent_tail(size, burn_step as f32 / SERPENT_SEAM_STEPS as f32)))
             .clone()
     })
+}
+
+#[cfg(test)]
+mod sky_star_tests {
+    use super::*;
+
+    /// The sky's stars are the engine's starfield, and shrunk into a smaller picture every star
+    /// pixel shows there at least as bright.
+    #[test]
+    fn sky_stars_are_the_screen_stars_kept_bright() {
+        let screen = (VW as u32, VH as u32);
+        let full = SkyStars::field(screen);
+        let engine = quartz::star_field(screen.0, screen.1, STARFIELD_STAR_COUNT, 0xCAFE_BABE);
+        let differing = full.pixels().zip(engine.image.pixels()).filter(|(ours, theirs)| ours != theirs).count();
+        assert!(differing < 40, "{differing} pixels differ from the engine's starfield (only overlapping stars may)");
+        let small = SkyStars::field(SCREEN_PICTURE);
+        for (x, y, star) in full.enumerate_pixels().filter(|(_, _, p)| p[0] > 20) {
+            let shown = small.get_pixel(x * SCREEN_PICTURE.0 / screen.0, y * SCREEN_PICTURE.1 / screen.1);
+            assert!(shown[0] >= star[0] && shown[2] >= star[2], "star at ({x}, {y}) dimmed from {star:?} to {shown:?}");
+        }
+    }
+
+    /// Arena pictures are sized by the boss camera's zoom, the gravity well's rings with them.
+    #[test]
+    fn arena_pictures_follow_the_boss_camera_zoom() {
+        assert_eq!(ArenaPicture::side(1000), (2000.0 * BOSS_CAM_ZOOM).round() as u32);
+        let well = gravity_well_img(520, 120, 255, 190);
+        let c = well.width() / 2;
+        // A ring 260 world units out from the middle, as at a texel per unit.
+        let ring = (260.0 * ARENA_TEXELS_PER_UNIT) as u32 + 2;
+        assert_eq!(well.get_pixel(c + ring, c)[3], 110);
+        assert_eq!(well.get_pixel(c + ring + (30.0 * ARENA_TEXELS_PER_UNIT) as u32, c)[3], 24);
+    }
 }

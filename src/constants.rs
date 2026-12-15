@@ -2,6 +2,10 @@
 // ── Virtual resolution ────────────────────────────────────────────────────────
 pub const VW: f32 = 3840.0;
 pub const VH: f32 = 2160.0;
+/// Pixel size of the pictures that fill the screen (the sky, its stars, the cannon's speed
+/// lines), drawn over the whole VW x VH screen. An iPhone shows about 2556 px across; at 3840x2160
+/// each such picture held 33 MB of the ~400 MB its browser tab may use, at this size 15 MB.
+pub const SCREEN_PICTURE: (u32, u32) = (2560, 1440);
 /// The run's opening: ticks to pull out from the player after PLAY, and the
 /// zoom it starts at (the menu dives into the cat, the run pulls out of it).
 pub const GAME_INTRO_TICKS: i32 = 66;

@@ -24,10 +24,9 @@ struct BgImages {
     // Arcs, handed to the sky object as they are: the renderer keys its
     // textures by the Arc, so the same one is uploaded once a session, not
     // a fresh 33 MB copy (twice) at the start of every run.
-    vivid:         Arc<image::RgbaImage>,
-    vivid_flip:    Arc<image::RgbaImage>,
-    palettes:      Vec<Arc<image::RgbaImage>>,
-    palettes_flip: Vec<Arc<image::RgbaImage>>,
+    /// Earth's photo, sized to the sky and curved: each background colour's sky is tinted from it
+    /// when that colour is picked (`palette_for`).
+    ground:        Arc<image::RgbaImage>,
     space:         Arc<image::RgbaImage>,
     transparent_stars: Arc<image::RgbaImage>,
 }
@@ -55,20 +54,6 @@ fn compute_bg_images_inner() -> BgImages {
     }
     let mut build = BgImagesBuild::new();
     build.ground = Some(build.ground_picture());
-    // Earth is the original photo, tinted to the background colour.
-    // One per background colour, built side by side (each is a full-size
-    // picture; one after another they took most of the build's time).
-    // The web path builds them one after another, in bands of rows.
-    let palettes: Vec<SkyRows> = if quartz::background::Background::has_threads() {
-        std::thread::scope(|scope| {
-            let build = &build;
-            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || SkyRows::whole(SkyKind::Palette(colour), build))).collect();
-            handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
-        })
-    } else {
-        SHOP_BG_COLORS.iter().map(|&colour| SkyRows::whole(SkyKind::Palette(colour), &build)).collect()
-    };
-    for palette in palettes { build.keep(palette); }
     build.finish()
 }
 
@@ -78,21 +63,22 @@ struct BgImagesBuild {
     starfield: Arc<image::RgbaImage>,
     /// Earth's photo, sized to the sky and curved (every palette tints it).
     ground: Option<image::RgbaImage>,
-    vivid: Option<(Arc<image::RgbaImage>, Arc<image::RgbaImage>)>,
-    palettes: Vec<Arc<image::RgbaImage>>,
-    palettes_flip: Vec<Arc<image::RgbaImage>>,
+    /// The wanted background colour's sky (and its flip), and that colour.
+    palette: Option<(usize, Arc<image::RgbaImage>, Arc<image::RgbaImage>)>,
     transparent_stars: Option<Arc<image::RgbaImage>>,
     /// The picture being written on the web path.
     writing: Option<SkyRows>,
 }
 
 impl BgImagesBuild {
-    const SIZE: (u32, u32) = (VW as u32, VH as u32);
+    const SIZE: (u32, u32) = SCREEN_PICTURE;
+    /// The curved Earth photo is kept at this size: the photo is 713x475, so a sky-sized copy
+    /// (33 MB) held no more of it, only memory.
+    const GROUND_SIZE: (u32, u32) = (1280, 720);
 
     fn new() -> Self {
-        let (bg_w, bg_h) = Self::SIZE;
-        let starfield = star_field(bg_w, bg_h, STARFIELD_STAR_COUNT, 0xCAFE_BABE).image;
-        Self { starfield, ground: None, vivid: None, palettes: Vec::new(), palettes_flip: Vec::new(), transparent_stars: None, writing: None }
+        let starfield = Arc::new(SkyStars::field(Self::SIZE));
+        Self { starfield, ground: None, palette: None, transparent_stars: None, writing: None }
     }
 
     /// Starts the build on the web path, a piece per step; on a thread, whole.
@@ -145,11 +131,8 @@ impl BgImagesBuild {
 
     /// The picture still to write, in the order the web builds them.
     fn next_picture(&self) -> Option<SkyKind> {
-        if self.vivid.is_none() {
-            return Some(SkyKind::Vivid);
-        }
-        if let Some(&colour) = SHOP_BG_COLORS.get(self.palettes.len()) {
-            return Some(SkyKind::Palette(colour));
+        if self.palette.is_none() {
+            return Some(SkyKind::Palette(Palette::wanted()));
         }
         self.transparent_stars.is_none().then_some(SkyKind::Stars)
     }
@@ -157,7 +140,7 @@ impl BgImagesBuild {
     // Aurora image decoded once; Triangle filter is imperceptible for a bg
     // and is ~10x faster than Lanczos3.
     fn ground_picture(&self) -> image::RgbaImage {
-        let (bg_w, bg_h) = Self::SIZE;
+        let (bg_w, bg_h) = Self::GROUND_SIZE;
         let Ok(aurora) = image::load_from_memory(include_bytes!("../../../assets/aurora_earth.gif")) else {
             return image::RgbaImage::new(bg_w, bg_h);
         };
@@ -166,16 +149,31 @@ impl BgImagesBuild {
         curve_planet(&big)
     }
 
+    /// The ground at sky pixel (`x`, `y`), filtered from the smaller kept photo.
+    fn ground_pixel(ground: &image::RgbaImage, (x, y): (u32, u32)) -> image::Rgba<u8> {
+        let (sky_w, sky_h) = Self::SIZE;
+        let (ground_w, ground_h) = ground.dimensions();
+        let at = |sky: u32, sky_len: u32, len: u32| {
+            let pos = ((sky as f32 + 0.5) * len as f32 / sky_len as f32 - 0.5).clamp(0.0, (len - 1) as f32);
+            let low = pos.floor() as u32;
+            (low, (low + 1).min(len - 1), pos - pos.floor())
+        };
+        let (x0, x1, fx) = at(x, sky_w, ground_w);
+        let (y0, y1, fy) = at(y, sky_h, ground_h);
+        let mix = |channel: usize| {
+            let top = f32::from(ground.get_pixel(x0, y0)[channel]) * (1.0 - fx) + f32::from(ground.get_pixel(x1, y0)[channel]) * fx;
+            let bottom = f32::from(ground.get_pixel(x0, y1)[channel]) * (1.0 - fx) + f32::from(ground.get_pixel(x1, y1)[channel]) * fx;
+            (top * (1.0 - fy) + bottom * fy).round() as u8
+        };
+        image::Rgba([mix(0), mix(1), mix(2), mix(3)])
+    }
+
     fn keep(&mut self, written: SkyRows) {
         let SkyRows { kind, picture, flip, .. } = written;
         let picture = Arc::new(picture);
         let flip = Arc::new(flip.unwrap_or_default());
         match kind {
-            SkyKind::Vivid => self.vivid = Some((picture, flip)),
-            SkyKind::Palette(_) => {
-                self.palettes.push(picture);
-                self.palettes_flip.push(flip);
-            }
+            SkyKind::Palette(sel) => self.palette = Some((sel, picture, flip)),
             SkyKind::Stars => self.transparent_stars = Some(picture),
         }
     }
@@ -186,12 +184,11 @@ impl BgImagesBuild {
             let rows = SkyRows::whole(kind, &self);
             self.keep(rows);
         }
-        let (vivid, vivid_flip) = self.vivid.unwrap_or_default();
+        if let Some((sel, sky, flip)) = self.palette {
+            Palette::keep(sel, sky, flip);
+        }
         BgImages {
-            vivid,
-            vivid_flip,
-            palettes: self.palettes,
-            palettes_flip: self.palettes_flip,
+            ground: Arc::new(self.ground.unwrap_or_default()),
             space: self.starfield,
             transparent_stars: self.transparent_stars.unwrap_or_default(),
         }
@@ -201,10 +198,8 @@ impl BgImagesBuild {
 /// Which full-size sky picture a [`SkyRows`] writes.
 #[derive(Clone, Copy)]
 enum SkyKind {
-    /// The vivid gradient under the stars.
-    Vivid,
-    /// Earth's photo tinted to a background colour, under the stars.
-    Palette((u8, u8, u8)),
+    /// Earth's photo tinted to a background colour (its index in `SHOP_BG_COLORS`), under the stars.
+    Palette(usize),
     /// The moving stars alone, transparent between them and faded out over the planet: these
     /// panels cover the whole sky, so their stars showed on the planet's ground.
     Stars,
@@ -215,14 +210,9 @@ impl SkyKind {
     fn pixel(self, (x, y): (u32, u32), star: image::Rgba<u8>, ground: Option<&image::RgbaImage>, split: StarSplit) -> image::Rgba<u8> {
         let (_, h) = BgImagesBuild::SIZE;
         match self {
-            SkyKind::Vivid => {
-                // `gradient_rect` from (8, 26, 74) down to (104, 194, 255).
-                let t = y as f32 / h as f32;
-                let lerp = |top: f32, bottom: f32| (top * (1.0 - t) + bottom * t) as u8;
-                split.over(star, image::Rgba([lerp(8.0, 104.0), lerp(26.0, 194.0), lerp(74.0, 255.0), 255]), y)
-            }
-            SkyKind::Palette((pr, pg, pb)) => {
-                let mut photo = ground.map_or(image::Rgba([0, 0, 0, 255]), |ground| *ground.get_pixel(x, y));
+            SkyKind::Palette(sel) => {
+                let (pr, pg, pb) = SHOP_BG_COLORS[sel.min(SHOP_BG_COLORS.len() - 1)];
+                let mut photo = ground.map_or(image::Rgba([0, 0, 0, 255]), |ground| BgImagesBuild::ground_pixel(ground, (x, y)));
                 for (channel, tint) in [pr, pg, pb].into_iter().enumerate() {
                     photo[channel] = (f32::from(photo[channel]) * 0.30 + f32::from(tint) * 0.70).min(255.0) as u8;
                 }
@@ -262,6 +252,13 @@ impl SkyRows {
     fn whole(kind: SkyKind, build: &BgImagesBuild) -> Self {
         let mut rows = Self::new(kind);
         while !rows.write(&build.starfield, build.ground.as_ref(), &crate::web_steps::StepDeadline::never()) {}
+        rows
+    }
+
+    /// The picture written in one go from the built sky's starfield and ground.
+    fn whole_from(kind: SkyKind, starfield: &image::RgbaImage, ground: &image::RgbaImage) -> Self {
+        let mut rows = Self::new(kind);
+        while !rows.write(starfield, Some(ground), &crate::web_steps::StepDeadline::never()) {}
         rows
     }
 
@@ -319,17 +316,17 @@ impl SkyPictures {
     pub fn upload_ahead(c: &Canvas) {
         c.prewarm_scene("game");
         let Some(imgs) = BG_IMAGES.get() else { return };
-        let bg_sel = (c.get_i32("player_bg_selected").max(0) as usize).min(imgs.palettes.len() - 1);
+        let bg_sel = (c.get_i32("player_bg_selected").max(0) as usize).min(SHOP_BG_COLORS.len() - 1);
         let planet = crate::sky::planet_of(c);
         let ready = (planet != 0).then(|| planet_sky_ready(planet, bg_sel)).flatten();
-        let (sky, flip) = ready.map_or_else(|| (imgs.palettes[bg_sel].clone(), imgs.palettes_flip[bg_sel].clone()), |pair| (pair.0.clone(), pair.1.clone()));
+        let (sky, flip) = ready.map_or_else(|| palette_for(bg_sel), |pair| (pair.0.clone(), pair.1.clone()));
         c.upload_soon([sky, flip, imgs.space.clone(), imgs.transparent_stars.clone()]);
         super::nebula::NebulaAhead::upload(c);
     }
 
     /// The sky's starfield: the built one, else one made the same way.
     pub fn starfield() -> Arc<image::RgbaImage> {
-        BG_IMAGES.get().map_or_else(|| star_field(VW as u32, VH as u32, STARFIELD_STAR_COUNT, 0xCAFE_BABE).image, |images| images.space.clone())
+        BG_IMAGES.get().map_or_else(|| Arc::new(SkyStars::field(SCREEN_PICTURE)), |images| images.space.clone())
     }
 
     /// Runs `work` as job `name` once the pictures are built. On the web it waits in short steps
@@ -353,8 +350,103 @@ impl SkyPictures {
 /// Earth's daytime sky picture for a background (Earth's night is built
 /// from it, so the two always match).
 pub fn earth_day_sky(bg_sel: usize) -> Arc<image::RgbaImage> {
+    let bg_sel = bg_sel.min(SHOP_BG_COLORS.len() - 1);
+    if let Some((sky, _)) = Palette::built(bg_sel) {
+        return sky;
+    }
+    // Another colour's sky (a SKY card shows the first colour's): made for this use and let go,
+    // not kept beside the run's own.
     let imgs = BG_IMAGES.get_or_init(compute_bg_images);
-    imgs.palettes[bg_sel.min(imgs.palettes.len() - 1)].clone()
+    let mut rows = SkyRows::new(SkyKind::Palette(bg_sel));
+    rows.flip = None;
+    while !rows.write(&imgs.space, Some(&imgs.ground), &crate::web_steps::StepDeadline::never()) {}
+    Arc::new(rows.picture)
+}
+
+/// The background colour's sky and its flip: the one built, else built now. Never another colour's
+/// meanwhile: a run that began before its colour's stepped build was done showed the wrong sky.
+fn palette_for(bg_sel: usize) -> (Arc<image::RgbaImage>, Arc<image::RgbaImage>) {
+    let bg_sel = bg_sel.min(SHOP_BG_COLORS.len() - 1);
+    let imgs = BG_IMAGES.get_or_init(compute_bg_images);
+    if let Some(pair) = Palette::built(bg_sel) {
+        return pair;
+    }
+    let rows = SkyRows::whole_from(SkyKind::Palette(bg_sel), &imgs.space, &imgs.ground);
+    let (sky, flip) = (Arc::new(rows.picture), Arc::new(rows.flip.unwrap_or_default()));
+    Palette::keep(bg_sel, sky.clone(), flip.clone());
+    (sky, flip)
+}
+
+/// The one background colour's Earth sky kept (each is a 33 MB picture and its 33 MB flip; all
+/// ten were 660 MB, which an iPhone's browser could not hold beside the rest).
+pub struct Palette;
+
+impl Palette {
+    fn slot() -> std::sync::MutexGuard<'static, Option<(usize, Arc<image::RgbaImage>, Arc<image::RgbaImage>)>> {
+        static KEPT: std::sync::Mutex<Option<(usize, Arc<image::RgbaImage>, Arc<image::RgbaImage>)>> = std::sync::Mutex::new(None);
+        KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn wanted_slot() -> &'static std::sync::atomic::AtomicUsize {
+        static WANTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        &WANTED
+    }
+
+    /// The colour the next build makes.
+    fn wanted() -> usize {
+        Self::wanted_slot().load(std::sync::atomic::Ordering::Relaxed).min(SHOP_BG_COLORS.len() - 1)
+    }
+
+    fn built(bg_sel: usize) -> Option<(Arc<image::RgbaImage>, Arc<image::RgbaImage>)> {
+        Self::slot().as_ref().filter(|kept| kept.0 == bg_sel).map(|kept| (kept.1.clone(), kept.2.clone()))
+    }
+
+    fn keep(bg_sel: usize, sky: Arc<image::RgbaImage>, flip: Arc<image::RgbaImage>) {
+        *Self::slot() = Some((bg_sel, sky, flip));
+    }
+
+    /// The player's background colour, from the profile or the shop: its sky is built in steps
+    /// (once the sky's other pictures are), and shown from the next frame after it is done.
+    pub fn want(bg_sel: usize) {
+        static BUILDING: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
+        let bg_sel = bg_sel.min(SHOP_BG_COLORS.len() - 1);
+        Self::wanted_slot().store(bg_sel, std::sync::atomic::Ordering::Relaxed);
+        // Before the sky's first build is in, that build makes the wanted colour.
+        if Self::built(bg_sel).is_some() || BG_IMAGES.get().is_none() {
+            return;
+        }
+        {
+            let mut building = BUILDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *building == Some(bg_sel) {
+                return;
+            }
+            *building = Some(bg_sel);
+        }
+        let done = move || {
+            let mut building = BUILDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *building == Some(bg_sel) { *building = None; }
+        };
+        crate::web_steps::WebSteps::run("palette_warm", move || {
+            let mut rows: Option<SkyRows> = None;
+            move || {
+                // A later pick took over, or this one is in already.
+                if Self::wanted() != bg_sel || Self::built(bg_sel).is_some() {
+                    done();
+                    return true;
+                }
+                let Some(imgs) = BG_IMAGES.get() else { return false };
+                let writing = rows.get_or_insert_with(|| SkyRows::new(SkyKind::Palette(bg_sel)));
+                if !writing.write(&imgs.space, Some(&imgs.ground), &crate::web_steps::WebSteps::deadline()) {
+                    return false;
+                }
+                if let Some(written) = rows.take() {
+                    Self::keep(bg_sel, Arc::new(written.picture), Arc::new(written.flip.unwrap_or_default()));
+                }
+                done();
+                true
+            }
+        });
+    }
 }
 
 /// The sky with a SKY planet other than Earth (and its flip): the planet's
@@ -369,9 +461,9 @@ fn planet_sky(planet: usize, bg_sel: usize) -> SkyPair {
         if *k == (planet, bg_sel) { return p.clone(); }
     }
     let imgs = BG_IMAGES.get_or_init(compute_bg_images);
-    let (bg_w, bg_h) = (VW as u32, VH as u32);
+    let (bg_w, bg_h) = SCREEN_PICTURE;
     let photo = crate::sky::planet_photo(planet);
-    // The new worlds are made at the sky's own size: no resample.
+    // The new worlds are made at the screen's size, shrunk here to the sky picture's.
     let mut grad = if photo.dimensions() == (bg_w, bg_h) { photo }
         else { image::imageops::resize(&photo, bg_w, bg_h, image::imageops::FilterType::Triangle) };
     let (pr, pg, pb) = SHOP_BG_COLORS[bg_sel.min(SHOP_BG_COLORS.len() - 1)];
@@ -425,12 +517,11 @@ fn planet_sky_ready(planet: usize, bg_sel: usize) -> Option<SkyPair> {
 /// The sky picture (and its flip) for the picked planet and background, and
 /// which planet it shows: Earth's sky stands in until another is ready.
 fn sky_for(planet: usize, bg_sel: usize) -> (Arc<image::RgbaImage>, Arc<image::RgbaImage>, usize) {
-    let imgs = BG_IMAGES.get_or_init(compute_bg_images);
     if planet != 0 {
         if let Some(p) = planet_sky_ready(planet, bg_sel) { return (p.0.clone(), p.1.clone(), planet); }
     }
-    let b = bg_sel.min(imgs.palettes.len() - 1);
-    (imgs.palettes[b].clone(), imgs.palettes_flip[b].clone(), 0)
+    let (sky, flip) = palette_for(bg_sel);
+    (sky, flip, 0)
 }
 
 /// Build the picked planet's sky ahead of the run, off the main thread.
@@ -3175,23 +3266,21 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                         c.set_var("bg_force_refresh", false);
                     }
                     {
-                        let imgs = BG_IMAGES.get_or_init(compute_bg_images);
                         let bg_sel = match c.get_var("player_bg_selected") {
                             Some(Value::I32(v)) => v.max(0) as usize,
                             _ => 0,
-                        }.min(imgs.palettes.len().saturating_sub(1));
+                        }.min(SHOP_BG_COLORS.len() - 1);
                         // A SKY planet's own sky (an Arc: nothing copied per frame).
                         let planet = crate::sky::planet_of(c);
                         let pair = if planet != 0 { planet_sky_ready(planet, bg_sel) } else { None };
                         c.set_var("sky_planet_shown", if pair.is_some() { planet as i32 } else { 0 });
                         let (sky, sky_flip) = match &pair {
-                            Some(p) => (&p.0, &p.1),
-                            None => (&imgs.palettes[bg_sel], &imgs.palettes_flip[bg_sel]),
+                            Some(p) => (p.0.clone(), p.1.clone()),
+                            None => palette_for(bg_sel),
                         };
                         background::tick_background(
                             c, &st, &mut prev_bg_theme, &mut bg_scale_smooth,
-                            sky, &imgs.vivid,
-                            sky_flip, &imgs.vivid_flip,
+                            &sky, &sky_flip,
                         );
                         super::water::tick(c, &st);
                         super::planet::tick(c, &st, &mut planet_tick);
