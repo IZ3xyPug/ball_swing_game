@@ -603,8 +603,28 @@ impl FrameLog {
         light_ids.extend((0..BOSS_BOLT_POOL_SIZE).map(|i| format!("boss_bolt_light_{i}")));
         let mut log = Self { file: std::io::BufWriter::new(file), from, light_ids };
         log.line(format_args!("frame tick_ms list_ms render_ms ambient_strength ambient_rgb lights_on"));
+        Self::favour_performance_cores();
         Some(log)
     }
+
+    /// Ask macOS to treat the timed thread as interactive (performance cores, full clocks).
+    /// Launched from a background shell, some runs of the same frames settled slow: tick 0.7
+    /// or 1.3 ms, render 2.3 or 7.4 ms (G9 round 7); with this, repeated runs agree within 0.1 ms.
+    #[cfg(target_os = "macos")]
+    fn favour_performance_cores() {
+        const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        // SAFETY: changes only the calling thread's QoS class, with a valid class and priority 0.
+        let status = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+        if status != 0 {
+            eprintln!("[FRAME_LOG] could not raise the thread's QoS ({status})");
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn favour_performance_cores() {}
 
     fn is_timing(&self, frame: u64) -> bool {
         frame >= self.from
