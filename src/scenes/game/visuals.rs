@@ -231,10 +231,8 @@ fn tick_nearest_hook_highlight(c: &mut Canvas, st: &Arc<Mutex<State>>, prev_near
     let px = s.px;
     let py = s.py;
     let zone_idx = zone_index_for_distance(s.distance);
-    let hooks = s.live_hooks.clone();
     let boss_active = s.boss_active;
     let player_reach = crate::gameplay::player_grab_reach(&s);
-    drop(s);
 
     // Extend hook reach in boss arena for asteroid interaction
     // The player's own reach (LONG LINE ranks included), as the grab uses:
@@ -244,7 +242,8 @@ fn tick_nearest_hook_highlight(c: &mut Canvas, st: &Arc<Mutex<State>>, prev_near
     let max_dist2 = reach * reach;
     let mut best_id: Option<String> = None;
     let mut best_dist = f32::INFINITY;
-    for hid in &hooks {
+    // Searched under the lock: copying every live hook's name each tick was a per-tick clone.
+    for hid in &s.live_hooks {
         if let Some(obj) = c.get_game_object(hid) {
             let hcx = obj.position.0 + obj.size.0 * 0.5;
             let hcy = obj.position.1 + obj.size.1 * 0.5;
@@ -257,6 +256,7 @@ fn tick_nearest_hook_highlight(c: &mut Canvas, st: &Arc<Mutex<State>>, prev_near
             }
         }
     }
+    drop(s);
 
     let nearest = best_id.unwrap_or_default();
     let asteroid_mode = c.get_bool("asteroid_hooks_on");
