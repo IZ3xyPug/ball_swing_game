@@ -59,6 +59,10 @@ decisions.
   finger followed by its id (`scenes/game/touch_input.rs`).
 
 ## Working rules
+- **Anything drawn at a moving body** (effect, rope, ring, beam, tether, marker) is placed
+  from the physics step's final positions, never from `State` or a velocity guess in a tick
+  callback. Read `WEB_BUILD.md` "Effects and visuals sit where the physics step left things"
+  first, and record its two cortex traps once on your machine.
 - Prove before you claim. Use tests for logic, and headless captures for anything
   visual (look at the frames). Say plainly what you did not verify.
 - A failed build leaves the OLD binary or APK in place. Check that the artifact
