@@ -50,6 +50,14 @@ impl Anchor {
         }
     }
 
+    /// Turn the anchor to `degrees`: a `Line` or `Box` area is laid along it as drawn, so
+    /// particles released along a turning bar stay on the bar.
+    pub fn turn(&self, canvas: &mut quartz::Canvas, degrees: f32) {
+        if let Some(anchor) = canvas.get_game_object_mut(&self.name) {
+            anchor.rotation = degrees;
+        }
+    }
+
     pub fn hide(&self, canvas: &mut quartz::Canvas) {
         if let Some(anchor) = canvas.get_game_object_mut(&self.name) {
             anchor.visible = false;
@@ -129,6 +137,20 @@ impl Spray {
     #[must_use]
     pub fn within(mut self, radius: f32) -> Self {
         self.emitter.area = EmitArea::Circle { radius };
+        self
+    }
+
+    /// Released anywhere within a box `width` x `height` round the emitter's point.
+    #[must_use]
+    pub fn within_box(mut self, width: f32, height: f32) -> Self {
+        self.emitter.area = EmitArea::Box { width, height };
+        self
+    }
+
+    /// Released anywhere along a bar `length` long, laid along its anchor's turn.
+    #[must_use]
+    pub fn along(mut self, length: f32) -> Self {
+        self.emitter.area = EmitArea::Line { length };
         self
     }
 
@@ -227,6 +249,16 @@ impl Spray {
         kit::cached(&TURNED, || image::imageops::rotate90(kit::img(kit::FLAME).as_ref()))
     }
 
+    /// `image` resized to `width` x `height` in the middle of a clear square: a square
+    /// particle draws a picture that is not square without squashing it.
+    pub fn boxed(image: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
+        let side = width.max(height);
+        let fitted = image::imageops::resize(image, width.max(1), height.max(1), image::imageops::FilterType::Triangle);
+        let mut square = image::RgbaImage::new(side, side);
+        image::imageops::overlay(&mut square, &fitted, i64::from((side - width) / 2), i64::from((side - height) / 2));
+        square
+    }
+
     /// Release points spaced round a circle: `(offset, outward degrees)` for each of `count`.
     pub fn round(radius: f32, count: usize) -> Vec<((f32, f32), f32)> {
         (0..count)
@@ -303,6 +335,9 @@ pub struct Trails {
     slots: Vec<TrailSlot>,
     reach: f32,
     linger_ticks: u32,
+    /// Whether a turn of the heading turns any spray's launch; a spray thrown every way
+    /// (spread 360) looks the same at any heading, so its emitter is never looked up to turn.
+    turns: bool,
 }
 
 struct TrailSlot {
@@ -320,7 +355,8 @@ impl Trails {
     pub fn new(prefix: &str, sprays: Vec<(Spray, i32)>, reach: f32) -> Self {
         let longest = sprays.iter().map(|(spray, _)| spray.emitter.lifetime.1).fold(0.0, f32::max);
         let linger_ticks = (longest * TICKS_PER_SECOND).ceil() as u32 + 2;
-        Self { prefix: prefix.to_owned(), sprays, slots: Vec::new(), reach, linger_ticks }
+        let turns = sprays.iter().any(|(spray, _)| spray.emitter.motion.spread < 360.0);
+        Self { prefix: prefix.to_owned(), sprays, slots: Vec::new(), reach, linger_ticks, turns }
     }
 
     /// Follow the objects in flight this tick; any object not listed has gone.
@@ -378,7 +414,7 @@ impl Trails {
                 turned.emitter.motion.direction += object.heading;
                 turned.play(canvas, name, anchor, (0.0, 0.0));
             }
-        } else if (object.heading - slot.heading).abs() > 1.0 {
+        } else if self.turns && (object.heading - slot.heading).abs() > 1.0 {
             let turn = object.heading - slot.heading;
             slot.heading = object.heading;
             for name in &slot.emitters {
