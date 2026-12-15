@@ -123,18 +123,19 @@ pub fn y_counter_img(y: f32) -> image::RgbaImage {
 
     let y_int = y.round().clamp(-999_999.0, 999_999.0) as i32;
     let text = format!("{:+}", y_int);
-    let mut dx = 120;
+    // The same columns as the X counter beside it, so the two rows line up.
+    let mut dx = 96;
     for ch in text.bytes() {
         if ch == b'-' {
             draw_rect(&mut img, dx + 10, 42, 24, 5, [250, 250, 255, 255]);
-            dx += 46;
+            dx += 40;
         } else if ch == b'+' {
             draw_rect(&mut img, dx + 10, 42, 24, 5, [250, 250, 255, 255]);
             draw_rect(&mut img, dx + 20, 30, 5, 28, [250, 250, 255, 255]);
-            dx += 46;
+            dx += 40;
         } else if ch.is_ascii_digit() {
             draw_digit_7seg(&mut img, dx, 17, 3, (ch - b'0') as u8, [250, 250, 255, 255]);
-            dx += 46;
+            dx += 40;
         }
     }
     img

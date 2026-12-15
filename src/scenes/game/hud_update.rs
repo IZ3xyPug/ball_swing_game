@@ -229,7 +229,7 @@ pub fn tick_hud(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if !c.get_bool("achievement_toast_drawn") {
             c.set_var("achievement_toast_drawn", true);
             if let Some(font) = crate::scenes::game::helpers::ui_font() {
-                let s = c.virtual_scale();
+                let s = c.base_scale();
                 let title = match c.get_var("achievement_toast_title") { Some(Value::Str(v)) => v.clone(), _ => String::new() };
                 let desc  = match c.get_var("achievement_toast_desc")  { Some(Value::Str(v)) => v.clone(), _ => String::new() };
                 let rgb = c.get_i32("achievement_toast_rgb");

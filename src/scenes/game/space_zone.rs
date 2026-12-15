@@ -531,7 +531,7 @@ fn enter_space(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
         // Update prompt text
         if let Ok(font) = Font::from_bytes(include_bytes!("../../../assets/font.ttf")) {
-            let scale = c.virtual_scale();
+            let scale = c.base_scale();
             if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
                 obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                     "HOLD SPACE TO EXPLORE",
@@ -681,7 +681,7 @@ pub fn exit_space(c: &mut Canvas, st: &Arc<Mutex<State>>, forced: bool) {
             c.set_var("start_hold_ticks", 0i32);
 
             if let Ok(font) = Font::from_bytes(include_bytes!("../../../assets/font.ttf")) {
-                let scale = c.virtual_scale();
+                let scale = c.base_scale();
                 if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
                     obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                         "HOLD SPACE TO CONTINUE",

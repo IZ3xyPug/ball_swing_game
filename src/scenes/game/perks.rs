@@ -182,7 +182,7 @@ pub fn reward_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
 
 fn text(c: &mut Canvas, id: &str, t: &str, size: f32, col: Color, width: f32) {
     let Some(font) = super::helpers::ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(o) = c.get_game_object_mut(id) {
         o.set_drawable(Box::new(crate::objects::ui_text_spec(t, &font, size * s, col, width * s)));
         o.visible = true;
@@ -279,7 +279,7 @@ pub fn choose(c: &mut Canvas, st: &Arc<Mutex<State>>, i: usize) -> bool {
     hide_reward(c);
     // The victory prompt again: the way out is to tether.
     if let Some(font) = super::helpers::ui_font() {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         if let Some(obj) = c.get_game_object_mut("start_prompt_text") {
             obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                 &format!("{} TAKEN  \u{2022}  TETHER TO A NODE TO CONTINUE", p.name().to_uppercase()),

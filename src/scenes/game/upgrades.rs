@@ -400,7 +400,7 @@ fn hide_dialogue(c: &mut Canvas) {
 
 fn set_text(c: &mut Canvas, name: &str, text: &str, rgba: (u8, u8, u8, u8)) {
     if let Ok(font) = Font::from_bytes(include_bytes!("../../../assets/font.ttf")) {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         if let Some(obj) = c.get_game_object_mut(name) {
             obj.set_drawable(Box::new(crate::objects::ui_text_spec(
                 text, &font, 30.0 * s, Color(rgba.0, rgba.1, rgba.2, rgba.3), 900.0 * s,

@@ -635,7 +635,7 @@ pub(crate) fn open_pause_menu(c: &mut Canvas, from_stasis: bool) {
             for (i, ch) in d.chars().enumerate() { if i > 0 && (d.len() - i) % 3 == 0 { o.push(','); } o.push(ch); } o };
         let line = format!("DISTANCE  {}     \u{2022}     COINS  {}     \u{2022}     SCORE  {}", group(dist.max(0.0) as u64), group(coins as u64), group(score as u64));
         if let Some(font) = ui_font() {
-            let s = c.virtual_scale();
+            let s = c.base_scale();
             if let Some(o) = c.get_game_object_mut("pause_stats_text") {
                 o.set_drawable(Box::new(ui_text_spec(&line, &font, 34.0 * s, Color(196, 184, 245, 230), (super::bootstrap::PAUSE_PANEL_SIZE.0 - 160.0) * s)));
             }
@@ -2056,7 +2056,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
 
             // Start paused with only tint + "hold space to begin".
             if let Ok(font) = Font::from_bytes(include_bytes!("../../../assets/font.ttf")) {
-                let s = canvas.virtual_scale();
+                let s = canvas.base_scale();
                 if let Some(obj) = canvas.get_game_object_mut("start_prompt_text") {
                     obj.set_drawable(Box::new(ui_text_spec(
                         if crate::constants::mobile_controls_enabled() { "HOLD SPACE TO BEGIN" } else { "HOLD SPACE OR CLICK TO BEGIN" },
@@ -2146,14 +2146,15 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 }.min(SHOP_BG_COLORS.len() - 1);
                 let (sky, _, shown) = sky_for(crate::sky::planet_of(canvas), bg_sel);
                 canvas.set_var("sky_planet_shown", shown as i32);
+                let view_w = crate::screen_reach::ScreenReach::of(canvas).view_w;
                 if let Some(obj) = canvas.get_game_object_mut("bg") {
                     obj.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (VW, VH), 0.0), image: sky.into(), color: None });
-                    const OVERSCAN: f32 = 200.0;
-                    const BG_RAISE: f32 = 150.0;
-                    let w = VW + OVERSCAN * 2.0;
-                    let h = VH + BG_RAISE;
+                    // Where `tick_background` keeps it, which waits until the run starts:
+                    // the title prompt showed this, and its old rect (200 past each side)
+                    // left black bands beside the sky on a 20:9 phone.
+                    let (x, y, w, h) = sky_rect(1.0, false, view_w);
                     obj.size = (w, h);
-                    obj.position = (-OVERSCAN, -BG_RAISE);
+                    obj.position = (x, y);
                     obj.update_image_shape();
                     obj.visible = true;
                 }

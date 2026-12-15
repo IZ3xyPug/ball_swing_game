@@ -200,7 +200,7 @@ fn set_alpha(c: &mut Canvas, id: &str, a: f32, tint: (u8, u8, u8)) {
 
 fn set_text(c: &mut Canvas, id: &str, text: &str, px: f32, a: f32, rgb: (u8, u8, u8)) {
     let Some(font) = ui_font() else { return; };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     let Some(o) = c.get_game_object_mut(id) else { return; };
     o.visible = a > 0.002;
     if o.visible {

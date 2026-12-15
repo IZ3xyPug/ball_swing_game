@@ -594,7 +594,7 @@ pub fn update_volume_labels(c: &mut Canvas, label_names: [&str; 3]) {
         format!("SOUND VOLUME    {:>3}%",  (sound  * 100.0).round() as i32),
     ];
     if let Some(font) = ui_font() {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         for i in 0..3 {
             if let Some(obj) = c.get_game_object_mut(label_names[i]) {
                 obj.set_drawable(Box::new(ui_text_spec(

@@ -548,7 +548,7 @@ pub fn tick_rgb_text(c: &mut Canvas) {
     if f % 3 != 0 { return; }
     let Some(font) = crate::scenes::game::helpers::ui_font() else { return };
     let t = f as f32 / 60.0;
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     let title = match c.get_var("shop_title_now") { Some(Value::Str(v)) => v, _ => "SHOP".to_string() };
     if let Some(obj) = c.get_game_object_mut("shop_title_text") {
         if obj.visible { obj.set_drawable(Box::new(rgb_text_spec(&title, &font, 110.0 * s, 1600.0 * s, t))); }
@@ -951,7 +951,7 @@ pub fn show_categories(c: &mut Canvas) {
 
     // Update title and back button text
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         if let Some(obj) = c.get_game_object_mut("shop_title_text") {
             obj.set_drawable(Box::new(ui_text_spec(
                 "SHOP", &font, 110.0 * s, Color(255, 255, 255, 255), 1600.0 * s,
@@ -1026,7 +1026,7 @@ pub fn show_carousel(c: &mut Canvas, cat: i32) {
 
     // Update title and back button text
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         let cat_name = SHOP_CAT_NAMES.get(cat as usize).copied().unwrap_or("SHOP");
         c.set_var("shop_title_now", Value::Str(cat_name.to_string()));
         if let Some(obj) = c.get_game_object_mut("shop_title_text") {
@@ -1183,7 +1183,7 @@ pub fn update_all_slot_images(c: &mut Canvas, selected: usize, cat: i32) {
 
 pub fn update_all_slot_labels(c: &mut Canvas, selected: usize, cat: i32) {
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
-        let s_scale = c.virtual_scale();
+        let s_scale = c.base_scale();
         let (colors, names) = cat_items(cat);
         let n = colors.len();
         for slot in 0..NUM_SLOTS {
@@ -1233,7 +1233,7 @@ pub fn refresh_carousel(c: &mut Canvas, cat: i32, selected: usize) {
 /// the cards always describes the card in the centre.
 pub fn refresh_instruction(c: &mut Canvas, cat: i32, selected: usize) {
     let text = carousel_instruction(c, cat, selected);
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
         if let Some(obj) = c.get_game_object_mut("shop_instr_text") {
             obj.set_drawable(Box::new(ui_text_spec(
@@ -1312,7 +1312,7 @@ pub fn refresh_select_text(c: &mut Canvas, cat: i32, selected: usize) {
     } else {
         "SELECT".to_string()
     };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
         if let Some(obj) = c.get_game_object_mut("shop_select_text") {
             obj.set_drawable(Box::new(ui_text_spec(
@@ -1353,7 +1353,7 @@ pub fn select_look(c: &mut Canvas, cat: i32, idx: usize) -> bool {
 /// Put a message on the instruction line for a moment; `tick_shop` puts
 /// the blurb back.
 fn flash_instruction(c: &mut Canvas, text: &str) {
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
         if let Some(obj) = c.get_game_object_mut("shop_instr_text") {
             obj.set_drawable(Box::new(ui_text_spec(
@@ -1409,7 +1409,7 @@ fn place_rope_color_ring(c: &mut Canvas) {
         o.position = (x - 14.0, y - 14.0);
         o.size = (d, d);
     }
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
         if let Some(obj) = c.get_game_object_mut("shop_rope_color_text") {
             obj.set_drawable(Box::new(ui_text_spec(
@@ -1570,7 +1570,7 @@ pub fn init_shop(canvas: &mut Canvas) {
 
     // Set category label texts — use card-relative width so text stays inside each box
     if let Some(font) = crate::scenes::game::helpers::ui_font() {
-        let s = canvas.virtual_scale();
+        let s = canvas.base_scale();
         for i in 0..NUM_CATS {
             let (_, _, cw, _) = cat_card_rect(i);
             let label_w = cw * 0.44;  // right-half text area, ~6% margin from right edge
@@ -2589,7 +2589,7 @@ pub fn buy_selected_upgrade(c: &mut Canvas) {
     let outcome = crate::profile::buy_permanent_upgrade(u.id);
     update_all_slot_labels(c, sel, cat);
 
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     let text = match outcome {
         Ok(level) => format!("{}  >  RANK {}", u.name, level),
         Err(reason) => format!("{}   \u{2022}   {}", u.name, reason),

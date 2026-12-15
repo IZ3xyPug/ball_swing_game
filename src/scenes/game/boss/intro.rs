@@ -149,7 +149,7 @@ fn set_img(c: &mut Canvas, id: &str, img: Arc<image::RgbaImage>, size: (f32, f32
 
 fn set_text(c: &mut Canvas, id: &str, t: &str, px: f32, col: Color, width: f32, left: bool) {
     let Some(font) = crate::scenes::game::helpers::ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     if let Some(o) = c.get_game_object_mut(id) {
         o.size = (width, px * 1.4);
         let spec = if left { crate::objects::ui_text_left_spec(t, &font, px * s, col, width * s) }

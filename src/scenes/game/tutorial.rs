@@ -101,7 +101,7 @@ pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
 
 fn text(c: &mut Canvas, id: &str, t: &str, px: f32, col: Color, y: f32) {
     let Some(font) = super::helpers::ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     let x = (VW - PANEL.0) * 0.5;
     if let Some(o) = c.get_game_object_mut(id) {
         o.size = (PANEL.0, px * 1.4);

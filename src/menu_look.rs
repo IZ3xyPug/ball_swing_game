@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 use crate::constants::*;
 use crate::objects::{ui_text_left_spec, ui_text_spec};
 use crate::scenes::game::helpers::ui_font;
+use crate::screen_reach::{ScreenReach, WideArt, SIDE_BLEED};
 
 /// The menu occupies y = MENU_Y..MENU_Y+VH (the shop is above it, at 0..VH,
 /// with sky between); every menu position here is relative to that.
@@ -121,7 +122,7 @@ fn sky_span() -> (f32, f32) { (-SKY_BLEED, MENU_Y + VH + SKY_BLEED) }
 /// space at the top, navy overhead of the menu, a violet glow at the horizon.
 fn sky_image() -> Arc<image::RgbaImage> {
     static IMG: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
-    IMG.get_or_init(|| { let (top, bot) = sky_span(); sky_band(top, bot, 720) }).clone()
+    IMG.get_or_init(|| { let (top, bot) = sky_span(); WideArt::mirrored(&sky_band(top, bot, 720), WideArt::GROWTH) }).clone()
 }
 
 /// The sky's colour at world height `y`.
@@ -174,7 +175,7 @@ fn star_layer(seed: u64, count: u32, bright: bool) -> Arc<image::RgbaImage> {
 
 fn static_stars() -> Arc<image::RgbaImage> {
     static IMG: OnceLock<Arc<image::RgbaImage>> = OnceLock::new();
-    IMG.get_or_init(|| star_layer(0xA11CE, 1100, false)).clone()
+    IMG.get_or_init(|| WideArt::wrapped(&star_layer(0xA11CE, 1100, false), WideArt::GROWTH)).clone()
 }
 
 fn moving_stars() -> Arc<image::RgbaImage> {
@@ -192,12 +193,13 @@ fn horizon_image() -> Arc<image::RgbaImage> {
         let full = image::imageops::resize(&src, 1600, 900, image::imageops::FilterType::Triangle);
         let top = 470u32;
         let (w, h) = (1600u32, 900 - top);
-        Arc::new(image::RgbaImage::from_fn(w, h, |x, y| {
+        let tinted = image::RgbaImage::from_fn(w, h, |x, y| {
             let p = full.get_pixel(x, y + top);
             let fade = smooth(0.0, 0.42, y as f32 / h as f32);
             let tint = [0.30, 0.24, 0.80]; // indigo
             image::Rgba([(p[0] as f32 * tint[0]) as u8, (p[1] as f32 * tint[1]) as u8, (p[2] as f32 * tint[2]) as u8, (fade * 255.0) as u8])
-        }))
+        });
+        WideArt::mirrored(&tinted, WideArt::GROWTH)
     }).clone()
 }
 
@@ -210,6 +212,12 @@ fn far_star_rows() -> [(&'static str, f32); 4] {
 /// The extra left-hand copy of each drifting row (see `menu_objects`).
 fn near_star_lefts() -> [(&'static str, f32); 3] {
     [("menu_stars_a_l", MENU_Y), ("menu_stars_c_l", MENU_Y - VH), ("menu_stars_e_l", MENU_Y - VH * 2.0)]
+}
+
+/// The extra right-hand copy of each drifting row: with the left one, a row
+/// reaches `SIDE_BLEED` past both sides of the canvas wherever it has drifted.
+fn near_star_rights() -> [(&'static str, f32); 3] {
+    [("menu_stars_a_r", MENU_Y), ("menu_stars_c_r", MENU_Y - VH), ("menu_stars_e_r", MENU_Y - VH * 2.0)]
 }
 
 /// The near (drifting) stars: three rows, each a wrapping pair.
@@ -403,9 +411,12 @@ pub fn menu_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     let mut v = Vec::new();
     // The sky spans the whole world, shop and menu: one sky, not two screens.
     let (top, bot) = sky_span();
-    v.push(quad(ctx, "menu_bg", sky_image(), (VW, bot - top), (0.0, top), vec![]));
+    // Every screen-wide layer reaches `SIDE_BLEED` past the canvas's sides, for a screen wider
+    // than 16:9 (a 20:9 phone showed black bands beside the menu).
+    let wide = VW + SIDE_BLEED * 2.0;
+    v.push(quad(ctx, "menu_bg", sky_image(), (wide, bot - top), (-SIDE_BLEED, top), vec![]));
     for (id, y) in far_star_rows() {
-        v.push(quad(ctx, id, static_stars(), (VW, VH), (0.0, y), vec![]));
+        v.push(quad(ctx, id, static_stars(), (wide, VH), (-SIDE_BLEED, y), vec![]));
     }
     let galaxy = crate::scenes::game::helpers::pl_image_cached(include_bytes!("../assets/pixellab/decor/galaxy_spiral.png"), 256.0);
     if let Some(g) = galaxy {
@@ -422,6 +433,9 @@ pub fn menu_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     for (id, y) in near_star_lefts() {
         v.push(quad(ctx, id, moving_stars(), (VW, VH), (-VW, y), vec![]));
     }
+    for (id, y) in near_star_rights() {
+        v.push(quad(ctx, id, moving_stars(), (VW, VH), (VW * 2.0, y), vec![]));
+    }
     let planet = crate::scenes::game::helpers::pl_image_cached(include_bytes!("../assets/pixellab/decor/planet_ringed.png"), 512.0);
     if let Some(p) = planet {
         // Far off: dimmed and cooled into the night (a multiply; still solid).
@@ -431,9 +445,9 @@ pub fn menu_objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
             (PLANET_SIZE, PLANET_SIZE), (PLANET_POS.0, y0 + PLANET_POS.1), vec![], (0.0, 0.0), (1.0, 1.0), 0.0);
         v.push(("menu_planet".into(), o));
     }
-    v.push(quad(ctx, "menu_horizon", horizon_image(), (VW, VH * 0.4), (0.0, y0 + VH * 0.6), vec![]));
+    v.push(quad(ctx, "menu_horizon", horizon_image(), (wide, VH * 0.4), (-SIDE_BLEED, y0 + VH * 0.6), vec![]));
     // Below the horizon's edge (only a tall window sees it): its own colour.
-    v.push(quad(ctx, "menu_floor", horizon_floor(), (VW, SKY_BLEED), (0.0, y0 + VH), vec![]));
+    v.push(quad(ctx, "menu_floor", horizon_floor(), (wide, SKY_BLEED), (-SIDE_BLEED, y0 + VH), vec![]));
     // The hero: a node, a rope, the player's cat.
     v.push(quad(ctx, "menu_rope", solid([255, 255, 255, 255]), (12.0, ROPE_LEN), (NODE_POS.0, y0 + NODE_POS.1), vec![]));
     {
@@ -512,7 +526,7 @@ fn tick_menu_toast(c: &mut Canvas) {
     if t <= 0 {
         let Some((title, desc, tier)) = crate::achievements::next_toast() else { return };
         let Some(font) = ui_font() else { return };
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         let (r, g, b) = tier.rgb();
         if let Some(o) = c.get_game_object_mut("menu_toast_title") {
             o.set_drawable(Box::new(ui_text_left_spec(&format!("ACHIEVEMENT  -  {title}"), &font, 44.0 * s, Color(r, g, b, 255), (TOAST_SIZE.0 - 80.0) * s)));
@@ -569,7 +583,7 @@ pub fn apply_menu_cat(c: &mut Canvas) {
 /// (Re)draw every label; the lit item is white, the rest dim.
 pub fn draw_menu_text(c: &mut Canvas) {
     let Some(font) = ui_font() else { return };
-    let s = c.virtual_scale();
+    let s = c.base_scale();
     let sel = c.get_i32("menu_sel").max(0) as usize;
     for (k, (_, text, label)) in items().into_iter().enumerate() {
         let col = if k == sel { LIT } else { DIM };
@@ -718,7 +732,7 @@ fn tick_dropdown(c: &mut Canvas) {
     if show && c.get_i32("menu_dd_drawn") != key {
         c.set_var("menu_dd_drawn", key);
         let Some(font) = ui_font() else { return };
-        let s = c.virtual_scale();
+        let s = c.base_scale();
         let fade = |col: Color| Color(col.0, col.1, col.2, ((col.3 as f32) * e) as u8);
         for (i, (name, desc)) in crate::menu::GAME_MODES.iter().enumerate() {
             let lit = i == sel;
@@ -922,7 +936,7 @@ pub fn tick_menu_look(c: &mut Canvas) {
     for (id, y) in far_star_rows() {
         if let Some(o) = c.get_game_object_mut(id) { o.position.1 = (y + lift(PAR_FAR_STARS)).round(); }
     }
-    for (id, y) in near_star_tiles().into_iter().chain(near_star_lefts()) {
+    for (id, y) in near_star_tiles().into_iter().chain(near_star_lefts()).chain(near_star_rights()) {
         if let Some(o) = c.get_game_object_mut(id) { o.position.1 = (y + lift(PAR_NEAR_STARS)).round(); }
     }
     if let Some(o) = c.get_game_object_mut("menu_galaxy") {
@@ -937,6 +951,7 @@ pub fn tick_menu_look(c: &mut Canvas) {
         if let Some(o) = c.get_game_object_mut(a) { o.position.0 = x.round(); }
         if let Some(o) = c.get_game_object_mut(b) { o.position.0 = (x + w).round(); }
         if let Some(o) = c.get_game_object_mut(&format!("{a}_l")) { o.position.0 = (x - w).round(); }
+        if let Some(o) = c.get_game_object_mut(&format!("{a}_r")) { o.position.0 = (x + w * 2.0).round(); }
     };
     drift(c, "menu_stars_a", "menu_stars_b", 0.35);
     drift(c, "menu_stars_c", "menu_stars_d", 0.35);
@@ -1102,15 +1117,16 @@ pub fn page_back_text(ctx: &mut Context, id: &str) -> GameObject {
 pub fn with_page_look(ctx: &mut Context, mut scene: Scene, title: &str) -> Scene {
     // The menu's slice of the one tall sky, so the colours match exactly.
     let (top, bot) = sky_span();
-    let mut objs = vec![quad(ctx, "page_sky", sky_image(), (VW, bot - top), (0.0, top - MENU_Y), vec![])];
+    let wide = VW + SIDE_BLEED * 2.0;
+    let mut objs = vec![quad(ctx, "page_sky", sky_image(), (wide, bot - top), (-SIDE_BLEED, top - MENU_Y), vec![])];
     for (id, y) in [("page_stars_far", 0.0), ("page_stars_far_up", -VH)] {
-        objs.push(quad(ctx, id, static_stars(), (VW, VH), (0.0, y), vec![]));
+        objs.push(quad(ctx, id, static_stars(), (wide, VH), (-SIDE_BLEED, y), vec![]));
     }
-    for (id, y) in [("page_stars_a", 0.0), ("page_stars_b", 0.0), ("page_stars_c", -VH), ("page_stars_d", -VH)] {
+    for (id, y) in PAGE_DRIFT_TILES {
         objs.push(quad(ctx, id, moving_stars(), (VW, VH), (0.0, y), vec![]));
     }
-    objs.push(quad(ctx, "page_horizon", horizon_image(), (VW, VH * 0.4), (0.0, VH * 0.6), vec![]));
-    objs.push(quad(ctx, "page_floor", horizon_floor(), (VW, SKY_BLEED), (0.0, VH), vec![]));
+    objs.push(quad(ctx, "page_horizon", horizon_image(), (wide, VH * 0.4), (-SIDE_BLEED, VH * 0.6), vec![]));
+    objs.push(quad(ctx, "page_floor", horizon_floor(), (wide, SKY_BLEED), (-SIDE_BLEED, VH), vec![]));
     if let Some(t) = glow_text(title, PAGE_TITLE_PX) {
         let (w, h) = (t.width() as f32, t.height() as f32);
         objs.push(quad(ctx, "page_title", t, (w, h), ((VW - w) * 0.5, PAGE_TITLE_Y), vec!["ui".into()]));
@@ -1118,6 +1134,12 @@ pub fn with_page_look(ctx: &mut Context, mut scene: Scene, title: &str) -> Scene
     for (id, o) in objs { scene = scene.with_object(&id, o); }
     scene
 }
+
+/// The pages' drifting star tiles: per row a wrapping pair, then a copy each side of it.
+const PAGE_DRIFT_TILES: [(&str, f32); 8] = [
+    ("page_stars_a", 0.0), ("page_stars_b", 0.0), ("page_stars_a_l", 0.0), ("page_stars_a_r", 0.0),
+    ("page_stars_c", -VH), ("page_stars_d", -VH), ("page_stars_c_l", -VH), ("page_stars_c_r", -VH),
+];
 
 /// Drift the pages' stars. Registered once; runs only on the page scenes.
 pub fn register_page_tick(c: &mut Canvas) {
@@ -1131,6 +1153,8 @@ pub fn register_page_tick(c: &mut Canvas) {
         for (a, b) in [("page_stars_a", "page_stars_b"), ("page_stars_c", "page_stars_d")] {
             if let Some(o) = c.get_game_object_mut(a) { o.position.0 = x.round(); }
             if let Some(o) = c.get_game_object_mut(b) { o.position.0 = (x + VW).round(); }
+            if let Some(o) = c.get_game_object_mut(&format!("{a}_l")) { o.position.0 = (x - VW).round(); }
+            if let Some(o) = c.get_game_object_mut(&format!("{a}_r")) { o.position.0 = (x + VW * 2.0).round(); }
         }
     });
 }
@@ -1290,10 +1314,11 @@ pub fn tick_launch(c: &mut Canvas) -> bool {
         // shop's sky above the menu), so it would hit that limit first: while
         // diving it covers only the view, with that band's colours.
         if let Some((cx, cy)) = c.camera().map(|cam| cam.position) {
-            let (vw, vh) = (VW / zoom, VH / zoom);
+            let reach = ScreenReach::of(c);
+            let (vw, vh) = (reach.view_w / zoom, VH / zoom);
             let (y0, y1) = (cy - 100.0, cy + vh + 100.0);
             if let Some(o) = c.get_game_object_mut("menu_bg") {
-                o.position = (cx - 100.0, y0);
+                o.position = (cx - reach.side() / zoom - 100.0, y0);
                 o.size = (vw + 200.0, y1 - y0);
                 o.set_image(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (vw + 200.0, y1 - y0), 0.0), image: sky_band(y0, y1, 64), color: None });
             }

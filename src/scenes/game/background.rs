@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::constants::*;
 use crate::state::*;
+use crate::screen_reach::ScreenReach;
 
 /// Update background gradient when zone, vivid state, or gravity direction changes.
 pub fn tick_background(
@@ -15,6 +16,7 @@ pub fn tick_background(
     bg_zone_start_flip: &Arc<image::RgbaImage>,
     bg_zone_start_vivid_flip: &Arc<image::RgbaImage>,
 ) {
+    let reach = ScreenReach::of(c);
     let s = st.lock().unwrap();
     let dark = s.dark_mode;
     let flipped = s.gravity_dir < 0.0;
@@ -36,8 +38,10 @@ pub fn tick_background(
         if let Some(obj) = c.get_game_object_mut("bg") {
             const OVERSCAN: f32 = 200.0;
             const BG_RAISE: f32 = 150.0;
-            obj.size = (VW + OVERSCAN * 2.0, VH + BG_RAISE);
-            obj.position = (-OVERSCAN, -BG_RAISE);
+            // Past a wide screen's sides too (a 20:9 phone shows ~480 more each side).
+            let overscan = OVERSCAN.max(reach.side() + OVERSCAN * 0.5);
+            obj.size = (VW + overscan * 2.0, VH + BG_RAISE);
+            obj.position = (-overscan, -BG_RAISE);
             obj.visible = true;
             obj.update_image_shape();
         }
@@ -65,7 +69,7 @@ pub fn tick_background(
         let drop = sky_drop + climb;
 
         if let Some(obj) = c.get_game_object_mut("bg") {
-            let (x, y, w, h) = sky_rect(s, flipped);
+            let (x, y, w, h) = sky_rect(s, flipped, reach.view_w);
             obj.size = (w, h);
             obj.position = (x, y + if flipped { -drop } else { drop });
             obj.update_image_shape();
@@ -182,7 +186,7 @@ impl SkyFrame {
 
 pub fn sky_frame(c: &Canvas, flipped: bool) -> Option<SkyFrame> {
     let o = c.get_game_object("bg")?;
-    let (w0, _) = { let r = sky_rect(1.0, flipped); (r.2, r.3) };
+    let (w0, _) = { let r = sky_rect(1.0, flipped, ScreenReach::of(c).view_w); (r.2, r.3) };
     let ((x, y), (w, h)) = (o.position, o.size);
     Some(SkyFrame { x, y, sx: w / VW, sy: h / VH, sx0: w0 / VW, s: w / w0, flipped })
 }
@@ -194,7 +198,7 @@ mod tests {
     #[test]
     fn the_sky_picture_covers_its_box_centred() {
         for s in [1.0, 0.85, sky_scale(SKY_ZOOM_FLOOR)] {
-            let (x, y, w, h) = sky_rect(s, false);
+            let (x, y, w, h) = sky_rect(s, false, VW);
             let (ox, oy, sc) = cover_rect((x, y), (w, h));
             // Covers: no gap on any side.
             assert!(ox <= x + 0.01 && oy <= y + 0.01);
@@ -229,8 +233,8 @@ mod tests {
     fn a_spot_in_the_sky_maps_to_the_screen_and_back() {
         for flipped in [false, true] {
             for s in [1.0, 0.85, sky_scale(SKY_ZOOM_FLOOR)] {
-                let (x, y, w, h) = sky_rect(s, flipped);
-                let w0 = sky_rect(1.0, flipped).2;
+                let (x, y, w, h) = sky_rect(s, flipped, VW);
+                let w0 = sky_rect(1.0, flipped, VW).2;
                 let f = SkyFrame { x, y, sx: w / VW, sy: h / VH, sx0: w0 / VW, s: w / w0, flipped };
                 assert!((f.s - s).abs() < 1e-4);
                 for (u, v) in [(0.0, 0.0), (1_000.0, -400.0), (3_000.0, 900.0)] {

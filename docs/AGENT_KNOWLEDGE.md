@@ -428,6 +428,22 @@ To SEE an effect before it reaches a device:
 - **Text drifts off its boxes after a resize.** `ui_text_spec` bakes
   `virtual_scale()` in when the text is set, and at boot that value is still 1.0.
   Fix: re-apply text in an `on_update` whenever the scale changes.
+- **Text too big for its boxes, right of centre, on a 20:9 phone.**
+  `virtual_scale()` is the window's width over 3840, but the layout fits the
+  canvas by the SMALLER axis (`base_scale()`): on 2712x1220 that is 0.706
+  against 0.565, so every label was 1.25x too big. Fix: size text with
+  `c.base_scale()` (what `ignore_zoom` objects are drawn at). The headless
+  shots do not show this; check it in the web build at a 20:9 size.
+- **Black bands beside menus and the sky on a 20:9 phone.** The canvas is 16:9
+  and centred; the window shows the world past its sides, where backdrops
+  stopped at 0..VW. Fix: fixed backdrops reach `screen_reach::SIDE_BLEED` past
+  both sides, their art widened by `WideArt` (so a 16:9 screen sees the same
+  pixels: the renderer cover-crops by aspect); the in-run sky asks
+  `ScreenReach::of(c).view_w` (`sky_rect`).
+- **A 2.6x close-up of the ball when the tutorial starts.** `game_intro_t` (the
+  pull-out that continues the menu's dive) does not tick while the title prompt
+  is up, so it fired on launch. Fix: set it only on paths that follow the dive
+  (PLAY), not the tutorial or the daily run.
 
 ### Game logic, generation, pacing
 - **An expired buff stays in force.** Consumers read `player_buff` while only the

@@ -530,7 +530,7 @@ fn set_flare_banner(c: &mut Canvas, text: Option<&str>) {
     };
     let last = c.get_var("flare_banner_text");
     let unchanged = matches!(&last, Some(Value::Str(s)) if s == text);
-    let scale = c.virtual_scale();
+    let scale = c.base_scale();
     // In a fight the boss's name sits where the banner does (the Flare
     // Titan's own flares used to print over it): drop below it there.
     let y = if c.get_bool("boss_active") { VH * 0.235 } else { VH * 0.16 };
