@@ -9,18 +9,15 @@ use std::sync::OnceLock;
 /// The pending look switches; `false` everywhere is the game as it looks today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LookOptions {
-    /// G12: the boss's purple light and its bolts' orange lights only while the arena is dark,
-    /// so a daylight fight stays on the engine's unlit image path.
-    pub boss_light_only_in_dark: bool,
-    /// G14: no faint gravity lens around the Magnetar and the Weaver's loom between pulls.
-    pub no_idle_lens: bool,
+    /// G9: the bosses' particles that ride their source or stay where released drawn by GPU
+    /// emitters instead of one game object each (`scenes/game/boss/gpu_fx.rs`).
+    pub gpu_bursts: bool,
 }
 
 impl LookOptions {
     /// The look the user has approved so far.
     pub const TODAY: Self = Self {
-        boss_light_only_in_dark: false,
-        no_idle_lens: false,
+        gpu_bursts: false,
     };
 
     /// The switches in force: `TODAY`, with any named in `BSG_LOOK` turned on.
@@ -36,8 +33,7 @@ impl LookOptions {
     pub fn with_names(mut self, names: &str) -> Self {
         for name in names.split(',').map(str::trim) {
             let all = name == "all";
-            self.boss_light_only_in_dark |= all || name == "boss_light";
-            self.no_idle_lens |= all || name == "idle_lens";
+            self.gpu_bursts |= all || name == "gpu_bursts";
         }
         self
     }
@@ -49,10 +45,9 @@ mod tests {
 
     #[test]
     fn named_switches_turn_on_alone_and_all_turns_on_every_one() {
-        let lens = LookOptions::TODAY.with_names("idle_lens");
-        assert!(lens.no_idle_lens && !lens.boss_light_only_in_dark);
         let all = LookOptions::TODAY.with_names("all");
-        assert!(all.boss_light_only_in_dark && all.no_idle_lens);
+        assert!(all.gpu_bursts);
+        assert!(LookOptions::TODAY.with_names("gpu_bursts").gpu_bursts);
         assert_eq!(LookOptions::TODAY.with_names(""), LookOptions::TODAY);
     }
 }

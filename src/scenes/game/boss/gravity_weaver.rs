@@ -420,12 +420,10 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     {
         let d = WEAVER_LOOM_SIZE * WEAVER_LENS_SCALE;
         let strength = if telegraph { 0.25 + 0.75 * draw_in } else { 0.12 };
-        // Pending look decision (G14): no faint lens between telegraphs.
-        let shown = telegraph || !crate::look_options::LookOptions::current().no_idle_lens;
         if let Some(o) = c.get_game_object_mut("weaver_lens") {
             o.size = (d, d);
             o.position = (bcx - d * 0.5, bcy - d * 0.5);
-            o.visible = shown;
+            o.visible = true;
         }
         let (r, g, b) = WEAVER_LENS_SRGB;
         c.attach_effect("weaver_lens", Effect::GravityLens { strength },
