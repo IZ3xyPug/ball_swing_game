@@ -138,10 +138,22 @@ impl Outside {
         }
         if !Background::has_threads() {
             for piece in Piece::outside_of(tiles) {
-                Background::run("hangar_piece", move || { if Self::wanted() == tiles { let _ = piece.built(); } });
+                piece.build_in_steps(move || Self::wanted() == tiles);
             }
         }
-        Background::run("hangar_outer", move || { Self::build_now(tiles); });
+        // Gathered once every piece is in: run in between the pieces' steps, it built the rest
+        // whole on one frame.
+        let pieces = Piece::outside_of(tiles);
+        crate::web_steps::WebSteps::run("hangar_outer", move || move || {
+            if Self::wanted() != tiles {
+                return true;
+            }
+            if !Background::has_threads() && !Piece::all_built(&pieces) {
+                return false;
+            }
+            Self::build_now(tiles);
+            true
+        });
     }
 
     /// Builds it here (for a station `tiles` long), unless another length is wanted by now.
@@ -1322,99 +1334,182 @@ type Img = image::RgbaImage;
 
 /// Box-blur a channel buffer in place, `r` px, horizontally then vertically.
 fn box_blur(buf: &mut [f32], w: usize, h: usize, r: usize) {
-    let n = (2 * r + 1) as f32;
     let mut tmp = vec![0.0f32; w.max(h)];
-    for y in 0..h {
-        let row = &mut buf[y * w..(y + 1) * w];
-        let mut acc = row[0] * (r as f32 + 1.0);
-        for i in 1..=r { acc += row[i.min(w - 1)]; }
-        for x in 0..w {
-            tmp[x] = acc / n;
-            acc += row[(x + r + 1).min(w - 1)] - row[x.saturating_sub(r)];
-        }
-        row.copy_from_slice(&tmp[..w]);
-    }
+    for y in 0..h { blur_row(buf, w, r, y, &mut tmp); }
+    for x in 0..w { blur_column(buf, w, h, r, x, &mut tmp); }
+}
+
+/// One row of `box_blur`'s across pass.
+fn blur_row(buf: &mut [f32], w: usize, r: usize, y: usize, tmp: &mut [f32]) {
+    let n = (2 * r + 1) as f32;
+    let row = &mut buf[y * w..(y + 1) * w];
+    let mut acc = row[0] * (r as f32 + 1.0);
+    for i in 1..=r { acc += row[i.min(w - 1)]; }
     for x in 0..w {
-        let mut acc = buf[x] * (r as f32 + 1.0);
-        for i in 1..=r { acc += buf[i.min(h - 1) * w + x]; }
-        for y in 0..h {
-            tmp[y] = acc / n;
-            acc += buf[(y + r + 1).min(h - 1) * w + x] - buf[y.saturating_sub(r) * w + x];
-        }
-        for y in 0..h { buf[y * w + x] = tmp[y]; }
+        tmp[x] = acc / n;
+        acc += row[(x + r + 1).min(w - 1)] - row[x.saturating_sub(r)];
     }
+    row.copy_from_slice(&tmp[..w]);
 }
 
-/// Render the station over hangar-local `x0..x0+w`, world `y0..y0+h`, at
-/// `ART`, from `spot` (what is where): relief shading lit by `light` (a
-/// light from the upper left catching every raised edge), polished metal (a
-/// broad sheen, brushed streaks), the light shafts, and the lights' bloom
-/// (their light blurred twice, small and wide, added over everything and
-/// spilling into empty space as light of its own).
-fn render(x0: f32, y0: f32, w: f32, h: f32, len: f32, spot: &dyn Fn(f32, f32) -> Spot) -> Img {
-    render_at(x0, y0, w, h, len, spot, ART)
+/// One column of `box_blur`'s down pass.
+fn blur_column(buf: &mut [f32], w: usize, h: usize, r: usize, x: usize, tmp: &mut [f32]) {
+    let n = (2 * r + 1) as f32;
+    let mut acc = buf[x] * (r as f32 + 1.0);
+    for i in 1..=r { acc += buf[i.min(h - 1) * w + x]; }
+    for y in 0..h {
+        tmp[y] = acc / n;
+        acc += buf[(y + r + 1).min(h - 1) * w + x] - buf[y.saturating_sub(r) * w + x];
+    }
+    for y in 0..h { buf[y * w + x] = tmp[y]; }
 }
 
-/// `render` at its own texel scale (the back layer is taller than a band).
-fn render_at(x0: f32, y0: f32, w: f32, h: f32, len: f32, spot: &dyn Fn(f32, f32) -> Spot, s: f32) -> Img {
-    let m = (260.0 * s).ceil() as i32; // bloom margin, px
-    let (ow, oh) = ((w * s).round() as i32, (h * s).round() as i32);
-    let (bw, bh) = ((ow + 2 * m) as usize, (oh + 2 * m) as usize);
-    let at = |px: i32, py: i32| (x0 + ((px - m) as f32 + 0.5) / s, y0 + ((py - m) as f32 + 0.5) / s);
-    let mut spots = Vec::with_capacity(bw * bh);
-    for py in 0..bh as i32 { for px in 0..bw as i32 { let (wx, wy) = at(px, py); spots.push(spot(wx, wy)); } }
-    let emit: [Vec<f32>; 3] = std::array::from_fn(|c| spots.iter().map(|sp| sp.emit[c]).collect());
-    let mut small = emit.clone();
-    let mut wide = emit;
-    let (r1, r2) = (((26.0 * s) as usize).max(2), ((100.0 * s) as usize).max(4));
-    for c in 0..3 {
-        box_blur(&mut small[c], bw, bh, r1); box_blur(&mut small[c], bw, bh, r1);
-        box_blur(&mut wide[c], bw, bh, r2); box_blur(&mut wide[c], bw, bh, r2);
-    }
-    let mut img = Img::new(ow as u32, oh as u32);
-    for oy in 0..oh { for ox in 0..ow {
-        let (px, py) = (ox + m, oy + m);
-        let i = py as usize * bw + px as usize;
-        let sp = spots[i];
-        let (wx, wy) = at(px, py);
-        let bloom = [0, 1, 2].map(|c| small[c][i] * 0.9 + wide[c][i] * 0.6);
-        if !sp.solid {
-            // Empty, or glass: what lies behind shows through, and light adds
-            // over it. Premultiplied. The glass has NO tint of its own any
-            // more, and faint light is dropped: any pixel drawn at all writes
-            // depth, and the aurora (and every other mega-shader backdrop)
-            // draws after the world and is depth-tested — so a 20%-opaque
-            // pane hid it completely and only the stars showed through.
-            let rgb = [0, 1, 2].map(|c| sp.emit[c] + bloom[c]);
-            let k = (rgb[0].max(rgb[1]).max(rgb[2]) / 255.0).min(1.0);
-            if k > 0.08 {
-                img.put_pixel(ox as u32, oy as u32, image::Rgba([rgb[0].min(255.0) as u8, rgb[1].min(255.0) as u8, rgb[2].min(255.0) as u8, (k * 255.0) as u8]));
-            }
-            continue;
+/// Where a piece is drawn: hangar-local `x0..x0+w`, world `y0..y0+h`, the hall `len` long, at
+/// `scale` texels per unit.
+#[derive(Clone, Copy)]
+struct Frame { x0: f32, y0: f32, w: f32, h: f32, len: f32, scale: f32 }
+
+/// Where a `Rendering` is: sampling the station a row at a time, blurring the light (sweep `n`
+/// of `Rendering::SWEEPS`, line `line`), or writing the picture a row at a time.
+#[derive(Clone, Copy)]
+enum Stage { Spots(usize), Blur { sweep: usize, line: usize }, Compose(usize) }
+
+/// A piece's picture made a slice at a time: the station sampled, its light blurred twice small
+/// and twice wide, then lit and written. Steps stop at a deadline, so the web builds a piece over
+/// many frames: whole, one held a frame for ~27 ms on an M4 and several times that on a phone,
+/// and a station's outside (40-odd pieces) stuttered the run just before it. Natively it runs to
+/// the end in one go; either way the picture is the same.
+struct Rendering {
+    piece: Piece,
+    frame: Frame,
+    /// The bloom margin, the picture's size and the sampled area's (picture plus margins).
+    margin: i32,
+    out: (i32, i32),
+    area: (usize, usize),
+    spots: Vec<Spot>,
+    /// Each colour's light, blurred small and wide.
+    small: [Vec<f32>; 3],
+    wide: [Vec<f32>; 3],
+    radii: (usize, usize),
+    tmp: Vec<f32>,
+    img: Img,
+    stage: Stage,
+}
+
+impl Rendering {
+    /// Blur sweeps, in order: per colour, the small light across, down, across, down, then the
+    /// wide light the same (`box_blur` twice each, as the whole build did).
+    const SWEEPS: usize = 3 * 2 * 4;
+
+    fn new(piece: Piece, frame: Frame) -> Self {
+        let margin = (260.0 * frame.scale).ceil() as i32;
+        let out = ((frame.w * frame.scale).round() as i32, (frame.h * frame.scale).round() as i32);
+        let area = ((out.0 + 2 * margin) as usize, (out.1 + 2 * margin) as usize);
+        let radii = (((26.0 * frame.scale) as usize).max(2), ((100.0 * frame.scale) as usize).max(4));
+        Self {
+            piece, frame, margin, out, area,
+            spots: Vec::with_capacity(area.0 * area.1),
+            small: Default::default(), wide: Default::default(), radii,
+            tmp: vec![0.0; area.0.max(area.1)],
+            img: Img::new(out.0 as u32, out.1 as u32),
+            stage: Stage::Spots(0),
         }
-        let mut c = if sp.own {
-            sp.col
-        } else {
-            let nb = spots[i - bw - 1];
-            let nh = if nb.solid { nb.h } else { sp.h };
-            let slope = (sp.h - nh).clamp(-1.0, 1.0);
-            let l = light(wx, wy, len);
-            let sheen = 0.22 * (0.5 + 0.5 * (std::f32::consts::TAU * (wx / TILE_W - wy / 2600.0)).sin()).powi(8);
-            let brush = (hash2((wx / 2.0).floor() as i32, (wy / 70.0).floor() as i32, 21) - 0.5) * 0.14
-                + (hash2((wx / 9.0).floor() as i32, (wy / 300.0).floor() as i32, 22) - 0.5) * 0.08;
-            let mut out = [0.0f32; 3];
-            for k in 0..3 {
-                let base = sp.col[k] * l * (0.55 + 0.45 * sp.h.min(1.35)) * (1.0 + sheen + brush);
-                let rim = [190.0, 225.0, 240.0][k] * (0.35 + 0.65 * l.min(1.0));
-                out[k] = if slope > 0.0 { base + rim * slope * 1.1 } else { base * (1.0 + slope * 1.1).max(0.15) };
+    }
+
+    /// The world point at picture-area pixel (`px`, `py`).
+    fn at(&self, px: i32, py: i32) -> (f32, f32) {
+        let Frame { x0, y0, scale, .. } = self.frame;
+        (x0 + ((px - self.margin) as f32 + 0.5) / scale, y0 + ((py - self.margin) as f32 + 0.5) / scale)
+    }
+
+    /// Works until `deadline` (at least one row or line); true once the picture is done.
+    fn step(&mut self, deadline: &crate::web_steps::StepDeadline) -> bool {
+        loop {
+            match self.stage {
+                Stage::Spots(row) => {
+                    for px in 0..self.area.0 as i32 {
+                        let (wx, wy) = self.at(px, row as i32);
+                        self.spots.push(self.piece.spot(wx, wy));
+                    }
+                    self.stage = if row + 1 < self.area.1 { Stage::Spots(row + 1) } else {
+                        let emit: [Vec<f32>; 3] = std::array::from_fn(|c| self.spots.iter().map(|sp| sp.emit[c]).collect());
+                        self.small = emit.clone();
+                        self.wide = emit;
+                        Stage::Blur { sweep: 0, line: 0 }
+                    };
+                }
+                Stage::Blur { sweep, line } => {
+                    let (colour, rest) = (sweep / 8, sweep % 8);
+                    let (buf, r) = if rest < 4 { (&mut self.small[colour], self.radii.0) } else { (&mut self.wide[colour], self.radii.1) };
+                    let (w, h) = self.area;
+                    let across = rest % 2 == 0;
+                    if across { blur_row(buf, w, r, line, &mut self.tmp); } else { blur_column(buf, w, h, r, line, &mut self.tmp); }
+                    let lines = if across { h } else { w };
+                    self.stage = if line + 1 < lines { Stage::Blur { sweep, line: line + 1 } }
+                        else if sweep + 1 < Self::SWEEPS { Stage::Blur { sweep: sweep + 1, line: 0 } }
+                        else { Stage::Compose(0) };
+                }
+                Stage::Compose(row) => {
+                    self.compose_row(row as i32);
+                    if row + 1 >= self.out.1 as usize {
+                        return true;
+                    }
+                    self.stage = Stage::Compose(row + 1);
+                }
             }
-            out
-        };
-        let sh = shaft(wx, wy, len);
-        for k in 0..3 { c[k] += sp.emit[k] + bloom[k] + sh * [0.62, 0.82, 1.0][k]; }
-        img.put_pixel(ox as u32, oy as u32, image::Rgba([c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, 255]));
-    }}
-    img
+            if deadline.is_past() {
+                return false;
+            }
+        }
+    }
+
+    /// Lights and writes picture row `oy`: relief shading lit by `light`, polished metal, the
+    /// light shafts and the lights' bloom.
+    fn compose_row(&mut self, oy: i32) {
+        let (bw, m, len) = (self.area.0, self.margin, self.frame.len);
+        for ox in 0..self.out.0 {
+            let (px, py) = (ox + m, oy + m);
+            let i = py as usize * bw + px as usize;
+            let sp = self.spots[i];
+            let (wx, wy) = self.at(px, py);
+            let bloom = [0, 1, 2].map(|c| self.small[c][i] * 0.9 + self.wide[c][i] * 0.6);
+            if !sp.solid {
+                // Empty, or glass: what lies behind shows through, and light adds
+                // over it. Premultiplied. The glass has NO tint of its own any
+                // more, and faint light is dropped: any pixel drawn at all writes
+                // depth, and the aurora (and every other mega-shader backdrop)
+                // draws after the world and is depth-tested — so a 20%-opaque
+                // pane hid it completely and only the stars showed through.
+                let rgb = [0, 1, 2].map(|c| sp.emit[c] + bloom[c]);
+                let k = (rgb[0].max(rgb[1]).max(rgb[2]) / 255.0).min(1.0);
+                if k > 0.08 {
+                    self.img.put_pixel(ox as u32, oy as u32, image::Rgba([rgb[0].min(255.0) as u8, rgb[1].min(255.0) as u8, rgb[2].min(255.0) as u8, (k * 255.0) as u8]));
+                }
+                continue;
+            }
+            let mut c = if sp.own {
+                sp.col
+            } else {
+                let nb = self.spots[i - bw - 1];
+                let nh = if nb.solid { nb.h } else { sp.h };
+                let slope = (sp.h - nh).clamp(-1.0, 1.0);
+                let l = light(wx, wy, len);
+                let sheen = 0.22 * (0.5 + 0.5 * (std::f32::consts::TAU * (wx / TILE_W - wy / 2600.0)).sin()).powi(8);
+                let brush = (hash2((wx / 2.0).floor() as i32, (wy / 70.0).floor() as i32, 21) - 0.5) * 0.14
+                    + (hash2((wx / 9.0).floor() as i32, (wy / 300.0).floor() as i32, 22) - 0.5) * 0.08;
+                let mut out = [0.0f32; 3];
+                for k in 0..3 {
+                    let base = sp.col[k] * l * (0.55 + 0.45 * sp.h.min(1.35)) * (1.0 + sheen + brush);
+                    let rim = [190.0, 225.0, 240.0][k] * (0.35 + 0.65 * l.min(1.0));
+                    out[k] = if slope > 0.0 { base + rim * slope * 1.1 } else { base * (1.0 + slope * 1.1).max(0.15) };
+                }
+                out
+            };
+            let sh = shaft(wx, wy, len);
+            for k in 0..3 { c[k] += sp.emit[k] + bloom[k] + sh * [0.62, 0.82, 1.0][k]; }
+            self.img.put_pixel(ox as u32, oy as u32, image::Rgba([c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, 255]));
+        }
+    }
 }
 
 /// Every piece, built once: per bay parity (viewport, bulkhead) the hull
@@ -1582,29 +1677,83 @@ enum Piece {
 }
 
 impl Piece {
-    fn render(self) -> Img {
+    /// Where the piece is drawn; `None` for a mirror of another piece.
+    fn frame(self) -> Option<Frame> {
         let (a, b) = BANDS[2];
-        match self {
-            Piece::Front(x0) => render(f32::from_bits(x0), a, TILE_W + OVERLAP, b - a, REF_LEN, &|x, y| front_spot(x, y, REF_LEN)),
-            Piece::Back(x0) => render_at(f32::from_bits(x0), a - BACK_OVS, TILE_W + OVERLAP, b - a + 2.0 * BACK_OVS, REF_LEN,
-                &|x, y| back_spot(x, y, REF_LEN), BACK_ART),
+        let at = |x0: f32, y0: f32, w: f32, h: f32, len: f32| Frame { x0, y0, w, h, len, scale: ART };
+        Some(match self {
+            Piece::Front(x0) => at(f32::from_bits(x0), a, TILE_W + OVERLAP, b - a, REF_LEN),
+            Piece::Back(x0) => Frame { scale: BACK_ART, ..at(f32::from_bits(x0), a - BACK_OVS, TILE_W + OVERLAP, b - a + 2.0 * BACK_OVS, REF_LEN) },
             Piece::Mouth(band) => {
                 let (top, bottom) = END_BANDS[band];
-                render(-MOUTH_OUT, top, MOUTH_OUT + PILLAR_W, bottom - top, REF_LEN, &mouth)
+                at(-MOUTH_OUT, top, MOUTH_OUT + PILLAR_W, bottom - top, REF_LEN)
             }
-            Piece::MouthFlipped(band) => {
-                let mut flipped = (*Piece::Mouth(band).built()).clone();
-                image::imageops::flip_horizontal_in_place(&mut flipped);
-                flipped
-            }
-            Piece::EntranceOver => render(0.0, a, TILE_W + OVERLAP, b - a, REF_LEN,
-                &|x, y| if entrance_over(x, y) { front_spot(x, y, REF_LEN) } else { Spot::empty() }),
+            Piece::MouthFlipped(_) => return None,
+            Piece::EntranceOver => at(0.0, a, TILE_W + OVERLAP, b - a, REF_LEN),
             Piece::Outer { tiles, tile, band } => {
-                let len = tiles as f32 * TILE_W;
                 let (top, bottom) = BANDS[band];
-                render(tile as f32 * TILE_W, top, TILE_W + OVERLAP, bottom - top, len, &|x, y| station(x, y, len))
+                at(tile as f32 * TILE_W, top, TILE_W + OVERLAP, bottom - top, tiles as f32 * TILE_W)
             }
+        })
+    }
+
+    /// What stands at world (`x`, `y`) in this piece.
+    fn spot(self, x: f32, y: f32) -> Spot {
+        match self {
+            Piece::Front(_) => front_spot(x, y, REF_LEN),
+            Piece::Back(_) => back_spot(x, y, REF_LEN),
+            Piece::Mouth(_) | Piece::MouthFlipped(_) => mouth(x, y),
+            Piece::EntranceOver => if entrance_over(x, y) { front_spot(x, y, REF_LEN) } else { Spot::empty() },
+            Piece::Outer { tiles, .. } => station(x, y, tiles as f32 * TILE_W),
         }
+    }
+
+    fn render(self) -> Img {
+        match self.frame() {
+            Some(frame) => {
+                let mut rendering = Rendering::new(self, frame);
+                while !rendering.step(&crate::web_steps::StepDeadline::never()) {}
+                rendering.img
+            }
+            None => self.mirrored().unwrap_or_default(),
+        }
+    }
+
+    /// A mirror piece's picture, once the piece it mirrors is built.
+    fn mirrored(self) -> Option<Img> {
+        let Piece::MouthFlipped(band) = self else { return None };
+        let mut flipped = (*Piece::Mouth(band).built()).clone();
+        image::imageops::flip_horizontal_in_place(&mut flipped);
+        Some(flipped)
+    }
+
+    /// Builds the piece in short steps on the web (whole where jobs have threads), unless
+    /// `still_wanted` turns it down first.
+    fn build_in_steps(self, still_wanted: impl Fn() -> bool + Send + 'static) {
+        crate::web_steps::WebSteps::run("hangar_piece", move || {
+            let mut rendering: Option<Rendering> = None;
+            move || {
+                if Self::store().contains_key(&self) || !still_wanted() {
+                    return true;
+                }
+                let Some(frame) = self.frame() else {
+                    // A mirror waits for the piece it mirrors, then is one flip.
+                    if !Self::store().contains_key(&Piece::Mouth(match self { Piece::MouthFlipped(band) => band, _ => 0 })) {
+                        return false;
+                    }
+                    let _ = self.built();
+                    return true;
+                };
+                let working = rendering.get_or_insert_with(|| Rendering::new(self, frame));
+                if !working.step(&crate::web_steps::WebSteps::deadline()) {
+                    return false;
+                }
+                if let Some(done) = rendering.take() {
+                    Self::store().entry(self).or_insert_with(|| Arc::new(done.img));
+                }
+                true
+            }
+        });
     }
 
     fn store() -> std::sync::MutexGuard<'static, std::collections::HashMap<Piece, Arc<Img>>> {
@@ -1653,16 +1802,28 @@ impl Piece {
     fn queue_warm_up() {
         use quartz::background::Background;
         for piece in Self::warm_list() {
-            Background::run("hangar_piece", move || { let _ = piece.built(); });
+            piece.build_in_steps(|| true);
         }
         for index in 0..super::hangar_screen::FRAMES {
             Background::run("hangar_screen", move || { let _ = super::hangar_screen::ScreenLoop::frame(index); });
         }
-        Background::run("hangar_warm", || {
+        let pieces = Self::warm_list();
+        crate::web_steps::WebSteps::run("hangar_warm", move || move || {
+            // Once every piece is in (see `Outside::warm`).
+            if !Piece::all_built(&pieces) {
+                return false;
+            }
             let _ = art();
             let _ = super::hangar_screen::frames();
             WARM_READY.store(true, std::sync::atomic::Ordering::Release);
+            true
         });
+    }
+
+    /// Whether every one of `pieces` is built.
+    fn all_built(pieces: &[Piece]) -> bool {
+        let store = Self::store();
+        pieces.iter().all(|piece| store.contains_key(piece))
     }
 }
 
@@ -1967,5 +2128,23 @@ mod tests {
             assert!(img.width() <= 1024 && img.height() <= 1024, "{name} is {}x{}", img.width(), img.height());
             if let Ok(dir) = std::env::var("HANGAR_ART") { img.save(format!("{dir}/{name}.png")).unwrap(); }
         }
+    }
+}
+
+#[cfg(test)]
+mod stepped_piece_tests {
+    use super::{Piece, Rendering};
+
+    /// A piece made in the shortest steps the web takes (one row or line per step) is the same
+    /// picture, pixel for pixel, as the piece made in one go.
+    #[test]
+    fn a_piece_built_in_steps_is_the_piece_built_whole() {
+        let piece = Piece::Outer { tiles: 8, tile: 3, band: 1 };
+        let whole = piece.render();
+        let mut rendering = Rendering::new(piece, piece.frame().expect("an outside piece has a frame"));
+        let mut steps = 0;
+        while !rendering.step(&crate::web_steps::StepDeadline::past()) { steps += 1; }
+        assert!(steps > 100, "the piece was not cut into steps ({steps})");
+        assert!(rendering.img == whole, "the stepped piece differs from the whole one");
     }
 }
