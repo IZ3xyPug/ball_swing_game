@@ -274,7 +274,7 @@ pub fn fire(c: &mut Canvas, st: &Arc<Mutex<State>>, aim: Option<(f32, f32)>) -> 
     // The ring starts where the ball is drawn (the step's end), not at
     // `State`'s copy from before the last step.
     let at = c.get_game_object("player").map_or_else(
-        || { let s = st.lock().unwrap(); (s.px, s.py) },
+        || st.lock().map(|state| (state.px, state.py)).unwrap_or_default(),
         |o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5),
     );
     crate::scenes::game::boss::common::spawn_fx_ring(c, st, at, PLAYER_R * 6.0, colour, false);
