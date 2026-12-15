@@ -187,6 +187,28 @@ fn rope_style_art(style: usize) -> Option<image::RgbaImage> {
     Some(strip)
 }
 
+/// One SKY card (plain, selected): each theme's nebula on the card; LIVING shows the original.
+/// Built once each, so a warm-up can build them one at a time.
+fn sky_card(i: usize) -> [std::sync::Arc<image::RgbaImage>; 2] {
+    static CARDS: OnceLock<Vec<OnceLock<[std::sync::Arc<image::RgbaImage>; 2]>>> = OnceLock::new();
+    let cards = CARDS.get_or_init(|| (0..crate::sky::ITEMS).map(|_| OnceLock::new()).collect());
+    cards[i].get_or_init(|| {
+            let art = if i == crate::sky::EVENTS_IDX { Some(crate::scenes::game::sky_extras::card_art(i, 330)) }
+                else if i >= crate::sky::PLANET0 { Some(crate::sky::planet_card_art(i - crate::sky::PLANET0, 330)) }
+                else { crate::sky::thumbnail(if i == crate::sky::LIVING_IDX { 0 } else { i }, 330, false) };
+            match art {
+                Some(art) => [
+                    std::sync::Arc::new(art_card_img(&art, 1, false)),
+                    std::sync::Arc::new(art_card_img(&art, 1, true)),
+                ],
+                None => {
+                    let (r, g, b) = crate::sky::SWATCHES[i];
+                    [std::sync::Arc::new(shop_card_img(r, g, b, false)), std::sync::Arc::new(shop_card_img(r, g, b, true))]
+                }
+            }
+    }).clone()
+}
+
 fn get_item_card_cache(cat: i32) -> Option<&'static Vec<[std::sync::Arc<image::RgbaImage>; 2]>> {
     let make_cache = |colors: &'static [(u8, u8, u8)]| {
         (0..colors.len()).map(|i| {
@@ -230,21 +252,7 @@ fn get_item_card_cache(cat: i32) -> Option<&'static Vec<[std::sync::Arc<image::R
         })),
         2 => Some(BG_CARD_CACHE.get_or_init(|| make_cache(SHOP_BG_COLORS))),
         // SKY: each theme's nebula on the card; LIVING shows the original.
-        6 => Some(SKY_CARD_CACHE.get_or_init(|| (0..crate::sky::ITEMS).map(|i| {
-            let art = if i == crate::sky::EVENTS_IDX { Some(crate::scenes::game::sky_extras::card_art(i, 330)) }
-                else if i >= crate::sky::PLANET0 { Some(crate::sky::planet_card_art(i - crate::sky::PLANET0, 330)) }
-                else { crate::sky::thumbnail(if i == crate::sky::LIVING_IDX { 0 } else { i }, 330, false) };
-            match art {
-                Some(art) => [
-                    std::sync::Arc::new(art_card_img(&art, 1, false)),
-                    std::sync::Arc::new(art_card_img(&art, 1, true)),
-                ],
-                None => {
-                    let (r, g, b) = crate::sky::SWATCHES[i];
-                    [std::sync::Arc::new(shop_card_img(r, g, b, false)), std::sync::Arc::new(shop_card_img(r, g, b, true))]
-                }
-            }
-        }).collect())),
+        6 => Some(SKY_CARD_CACHE.get_or_init(|| (0..crate::sky::ITEMS).map(sky_card).collect())),
         3 => Some(TRAIL_CARD_CACHE.get_or_init(|| (0..SHOP_TRAIL_COLORS.len()).map(|i| [
             std::sync::Arc::new(trail_card_img(i, false)),
             std::sync::Arc::new(trail_card_img(i, true)),
@@ -2170,15 +2178,19 @@ pub fn extend_with_shop(ctx: &mut Context, scene: Scene) -> Scene {
     // The rest, off the main thread: built on first click they stalled the
     // menu (the SKY cards recolour the whole nebula, one per theme). On the
     // web, which has one thread, the engine runs it between ticks instead.
-    quartz::background::Background::run("shop_previews", || {
-        for cat in [6, 4, 5] { get_item_card_cache(cat); }
-        for t in 0..crate::sky::THEMES.len() { let _ = sky_preview_img(t); }
-        for p in 0..crate::sky::PLANETS.len() { let _ = planet_preview_img(p); }
-        let _ = extras_preview_img(crate::sky::EVENTS_IDX);
-        let size = (ROPE_THICKNESS * 1.6, PREVIEW_ROPE_LEN);
-        let _ = energy_hook_preview(0, SHOP_ROPE_COLORS[0], size);
-        for i in 0..NUM_CHARS { let _ = breed_preview_anim(i); }
-    });
+    // One preview per step, a job per kind: built together they held a web frame for 417 ms.
+    use crate::web_steps::WebSteps;
+    let mut cards: Vec<Box<dyn FnOnce() + Send>> = vec![Box::new(|| { let _ = crate::sky::base_nebula(); })];
+    cards.extend((0..crate::sky::ITEMS).map(|i| Box::new(move || { let _ = sky_card(i); }) as Box<dyn FnOnce() + Send>));
+    cards.extend([6, 4, 5].into_iter().map(|cat| Box::new(move || { get_item_card_cache(cat); }) as Box<dyn FnOnce() + Send>));
+    WebSteps::run_each("shop_cards", cards);
+    WebSteps::run_each("shop_skies", (0..crate::sky::THEMES.len()).map(|t| Box::new(move || { let _ = sky_preview_img(t); }) as Box<dyn FnOnce() + Send>).collect());
+    WebSteps::run_each("shop_planets", (0..crate::sky::PLANETS.len()).map(|p| Box::new(move || { let _ = planet_preview_img(p); }) as Box<dyn FnOnce() + Send>).collect());
+    WebSteps::run_each("shop_extras", vec![
+        Box::new(|| { let _ = extras_preview_img(crate::sky::EVENTS_IDX); }),
+        Box::new(|| { let _ = energy_hook_preview(0, SHOP_ROPE_COLORS[0], (ROPE_THICKNESS * 1.6, PREVIEW_ROPE_LEN)); }),
+    ]);
+    WebSteps::run_each("shop_breeds", (0..NUM_CHARS).map(|i| Box::new(move || { let _ = breed_preview_anim(i); }) as Box<dyn FnOnce() + Send>).collect());
 
     let bg_w = VW + 800.0;
     let bg_h = VH;

@@ -67,9 +67,14 @@ const ALL: [BossKind; 7] = [
 ];
 
 fn name_image(kind: BossKind) -> Option<Arc<image::RgbaImage>> {
-    let l = look(kind);
-    let foot = l.rgb.map(|v| ((v as u16 + 255) / 2) as u8);
-    crate::menu_look::glow_text_rgb(kind.name(), NAME_PX, l.rgb, foot)
+    let (glow, foot) = name_colours(kind);
+    crate::menu_look::glow_text_rgb(kind.name(), NAME_PX, glow, foot)
+}
+
+/// A name card's glow, and the fill at the foot of its letters.
+fn name_colours(kind: BossKind) -> ([u8; 3], [u8; 3]) {
+    let glow = look(kind).rgb;
+    (glow, glow.map(|v| ((u16::from(v) + 255) / 2) as u8))
 }
 
 /// Render every name card on a background thread (the glow is a few blurs
@@ -77,7 +82,11 @@ fn name_image(kind: BossKind) -> Option<Arc<image::RgbaImage>> {
 pub fn prewarm() {
     static DONE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     DONE.get_or_init(|| {
-        quartz::background::Background::run("intro_warm", || { for k in ALL { let _ = name_image(k); } });
+        // One stepped job per card: built whole they held a web frame for 580 ms.
+        for kind in ALL {
+            let (glow, foot) = name_colours(kind);
+            crate::menu_look::warm_glow_text_rgb("intro_warm", kind.name().to_string(), NAME_PX, glow, foot);
+        }
     });
 }
 

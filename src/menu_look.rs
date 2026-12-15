@@ -298,98 +298,54 @@ fn logo_image() -> Option<Arc<image::RgbaImage>> {
 /// Text in the logo's style (fill, outline, violet glow), at `px` glyph size.
 /// Built once per (text, size); the page titles use it too.
 pub fn glow_text(text: &str, px: f32) -> Option<Arc<image::RgbaImage>> {
-    // Midnight: a violet-indigo glow, a lavender foot.
-    glow_text_rgb(text, px, [120, 100, 255], [200, 190, 255])
+    glow_text_rgb(text, px, MIDNIGHT.0, MIDNIGHT.1)
+}
+
+/// `glow_text`'s colours. Midnight: a violet-indigo glow, a lavender foot.
+const MIDNIGHT: ([u8; 3], [u8; 3]) = ([120, 100, 255], [200, 190, 255]);
+
+/// `glow_text`, built ahead of its first use like `warm_glow_text_rgb`.
+pub fn warm_glow_text(job: &'static str, text: &str, px: f32) {
+    warm_glow_text_rgb(job, text.to_string(), px, MIDNIGHT.0, MIDNIGHT.1);
+}
+
+type GlowKey = (String, u32, [u8; 3], [u8; 3]);
+type GlowCache = std::sync::Mutex<std::collections::HashMap<GlowKey, Option<Arc<image::RgbaImage>>>>;
+
+/// `glow_text_rgb`'s pictures, by all of its arguments.
+fn glow_cache() -> &'static GlowCache {
+    static CACHE: OnceLock<GlowCache> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
 }
 
 /// `glow_text` in other colours: the glow, and the fill at the foot of the
 /// letters (the top is always white). Cached by all of its arguments.
 pub fn glow_text_rgb(text: &str, px: f32, glow: [u8; 3], foot: [u8; 3]) -> Option<Arc<image::RgbaImage>> {
-    type Key = (String, u32, [u8; 3], [u8; 3]);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Key, Option<Arc<image::RgbaImage>>>>> = OnceLock::new();
     let key = (text.to_string(), px as u32, glow, foot);
-    let cache = CACHE.get_or_init(Default::default);
+    let cache = glow_cache();
     if let Some(v) = cache.lock().unwrap().get(&key) { return v.clone(); }
-    let v = build_glow_text(text, px, glow, foot);
-    cache.lock().unwrap().insert(key, v.clone());
-    v
+    let v = crate::glow_text::GlowTextBuild::build_now(text, px, glow, foot);
+    cache.lock().unwrap().entry(key).or_insert(v).clone()
 }
 
-fn build_glow_text(text: &str, px: f32, glow_rgb: [u8; 3], foot: [u8; 3]) -> Option<Arc<image::RgbaImage>> {
-    {
-        let font = fontdue::Font::from_bytes(&include_bytes!("../assets/font.ttf")[..], fontdue::FontSettings::default()).ok()?;
-        // Everything below was tuned at the logo's 260 px; it scales with size.
-        let k = px / 260.0;
-        let spacing = 22.0f32 * k;
-        let lm = font.horizontal_line_metrics(px)?;
-        let pad = (70.0 * k).round().max(8.0) as i32;
-        let glyphs: Vec<(fontdue::Metrics, Vec<u8>)> = text.chars().map(|c| font.rasterize(c, px)).collect();
-        let width: f32 = glyphs.iter().map(|(m, _)| m.advance_width + spacing).sum::<f32>() - spacing;
-        let (w, h) = (width.ceil() as i32 + pad * 2, (lm.ascent - lm.descent).ceil() as i32 + pad * 2);
-        let mut alpha = vec![0f32; (w * h) as usize];
-        let mut pen = pad as f32;
-        for (m, bmp) in &glyphs {
-            let gx = (pen + m.xmin as f32).round() as i32;
-            let gy = (pad as f32 + lm.ascent - (m.height as f32 + m.ymin as f32)).round() as i32;
-            for yy in 0..m.height as i32 { for xx in 0..m.width as i32 {
-                let (x, y) = (gx + xx, gy + yy);
-                if x >= 0 && y >= 0 && x < w && y < h {
-                    let a = bmp[(yy * m.width as i32 + xx) as usize] as f32 / 255.0;
-                    let i = (y * w + x) as usize;
-                    alpha[i] = alpha[i].max(a);
-                }
-            }}
-            pen += m.advance_width + spacing;
-        }
-        // Outline: the glyphs grown by a few px.
-        let grow = |src: &[f32], r: i32| -> Vec<f32> {
-            let mut out = vec![0f32; src.len()];
-            for y in 0..h { for x in 0..w {
-                let mut m = 0f32;
-                for dy in -r..=r { for dx in -r..=r {
-                    if dx * dx + dy * dy > r * r { continue; }
-                    let (xx, yy) = (x + dx, y + dy);
-                    if xx >= 0 && yy >= 0 && xx < w && yy < h { m = m.max(src[(yy * w + xx) as usize]); }
-                }}
-                out[(y * w + x) as usize] = m;
-            }}
-            out
-        };
-        let outline = grow(&alpha, (7.0 * k).round().max(2.0) as i32);
-        // Glow: the outline, blurred wide.
-        let mut glow = outline.clone();
-        let r = (26.0 * k).round().max(4.0) as i32;
-        for _ in 0..3 {
-            let mut tmp = vec![0f32; glow.len()];
-            for y in 0..h { for x in 0..w {
-                let (lo, hi) = ((x - r).max(0), (x + r).min(w - 1));
-                tmp[(y * w + x) as usize] = (lo..=hi).map(|xx| glow[(y * w + xx) as usize]).sum::<f32>() / (hi - lo + 1) as f32;
-            }}
-            for y in 0..h { for x in 0..w {
-                let (lo, hi) = ((y - r).max(0), (y + r).min(h - 1));
-                glow[(y * w + x) as usize] = (lo..=hi).map(|yy| tmp[(yy * w + x) as usize]).sum::<f32>() / (hi - lo + 1) as f32;
-            }}
-        }
-        let img = image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
-            let i = (y as i32 * w + x as i32) as usize;
-            let t = ((y as f32 - pad as f32) / (lm.ascent - lm.descent)).clamp(0.0, 1.0);
-            // Fill: white at the top to `foot` at the foot of the letters.
-            let fill = [0, 1, 2].map(|k| 255.0 + (foot[k] as f32 - 255.0) * t);
-            let edge = [22.0, 14.0, 52.0];
-            let gl = glow_rgb.map(|v| v as f32);
-            let (fa, oa, ga) = (alpha[i], outline[i], (glow[i] * 1.6).min(1.0) * 0.75);
-            // Glow under the outline under the fill, composited straight.
-            let mut c = [0f32; 3]; let mut a = 0f32;
-            for (col, al) in [(gl, ga), (edge, oa), (fill, fa)] {
-                for k in 0..3 { c[k] = col[k] * al + c[k] * (1.0 - al); }
-                a = al + a * (1.0 - al);
+/// Builds `glow_text_rgb`'s picture ahead of its first use, off the game's tick: on a thread,
+/// or on the web in steps of a few milliseconds (one name card took 80 ms there).
+pub fn warm_glow_text_rgb(job: &'static str, text: String, px: f32, glow: [u8; 3], foot: [u8; 3]) {
+    crate::web_steps::WebSteps::run(job, move || {
+        let key = (text, px as u32, glow, foot);
+        let is_cached = glow_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&key);
+        let mut build = if is_cached { None } else { Some(crate::glow_text::GlowTextBuild::new(&key.0, px, glow, foot)) };
+        move || {
+            let Some(started) = build.as_mut() else { return true };
+            if let Some(picture) = started {
+                if !picture.step(&crate::web_steps::WebSteps::deadline()) { return false; }
             }
-            if a < 0.004 { return image::Rgba([0, 0, 0, 0]); }
-            let n = |k: usize| (c[k] / a.max(1e-3)).clamp(0.0, 255.0) as u8;
-            image::Rgba([n(0), n(1), n(2), (a * 255.0) as u8])
-        });
-        Some(Arc::new(img))
-    }
+            let finished = build.take().flatten().map(crate::glow_text::GlowTextBuild::finish);
+            let mut cache = glow_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            cache.entry(key.clone()).or_insert(finished);
+            true
+        }
+    });
 }
 
 // ── Objects ──────────────────────────────────────────────────────────────────

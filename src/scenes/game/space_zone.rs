@@ -126,59 +126,6 @@ pub fn prewarm_space_coin_decode() {
     let _ = cached_space_coin_anim(SPACE_COIN_KIND_CAT_RED, SPACE_RED_COIN_R);
 }
 
-fn solar_surface_ratio_from_gif_bytes(solar_bytes: &[u8]) -> f32 {
-    use image::AnimationDecoder;
-    use image::codecs::gif::GifDecoder;
-
-    const LUMA_MIN: f32 = 120.0;
-    const COVERAGE_THRESHOLD: f32 = 0.35;
-
-    let cursor = std::io::Cursor::new(solar_bytes);
-    let Ok(decoder) = GifDecoder::new(cursor) else {
-        return SOLAR_SURFACE_RATIO_DEFAULT;
-    };
-    let Ok(frames) = decoder.into_frames().collect_frames() else {
-        return SOLAR_SURFACE_RATIO_DEFAULT;
-    };
-    if frames.is_empty() {
-        return SOLAR_SURFACE_RATIO_DEFAULT;
-    }
-
-    let h = frames[0].buffer().height() as usize;
-    let w = frames[0].buffer().width() as usize;
-    if h < 2 || w == 0 {
-        return SOLAR_SURFACE_RATIO_DEFAULT;
-    }
-
-    let mut row_coverage = vec![0.0f32; h];
-    for frame in &frames {
-        let buf = frame.buffer();
-        for y in 0..h {
-            let mut covered = 0usize;
-            for x in 0..w {
-                let p = buf.get_pixel(x as u32, y as u32);
-                let luma = 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
-                if luma >= LUMA_MIN {
-                    covered += 1;
-                }
-            }
-            row_coverage[y] += covered as f32 / w as f32;
-        }
-    }
-    let inv_n = 1.0 / frames.len() as f32;
-    for v in &mut row_coverage {
-        *v *= inv_n;
-    }
-
-    for y in (0..h).rev() {
-        if row_coverage[y] >= COVERAGE_THRESHOLD {
-            return (y as f32 / (h - 1) as f32).clamp(0.0, 1.0);
-        }
-    }
-
-    SOLAR_SURFACE_RATIO_DEFAULT
-}
-
 fn solar_kill_y(s: &State) -> f32 {
     let surface_ratio = s.solar_surface_ratio.clamp(0.0, 1.0);
     SPACE_UPPER_LIMIT_Y + SPACE_SOLAR_H * surface_ratio
@@ -223,24 +170,29 @@ fn queue_solar_decode_if_needed(st: &Arc<Mutex<State>>) {
     let pending = Arc::new(Mutex::new(None::<AnimatedSprite>));
     st.lock().unwrap().solar_anim_pending = Some(Arc::clone(&pending));
     let st_for_decode = Arc::clone(st);
-    // A thread natively; on the web, between ticks (the engine's queue).
-    quartz::background::Background::run("solar_decode", move || {
-        let solar_bytes: &[u8] = include_bytes!("../../../assets/corona_v5.gif");
+    // A thread natively; on the web, a frame per step between ticks.
+    crate::web_steps::WebSteps::run("solar_decode", move || {
+        let solar_bytes: &'static [u8] = include_bytes!("../../../assets/corona_v5.gif");
         // Decode at 1/8 resolution — GPU upscales to full size at display time.
         // 4× fewer pixels per frame vs 1/4, so this completes well before space entry.
-        let load_w = VW / 8.0;
-        let load_h = SPACE_SOLAR_H / 8.0;
-        let surface_ratio = solar_surface_ratio_from_gif_bytes(solar_bytes);
-        if let Ok(anim) = AnimatedSprite::new(
-            solar_bytes, (load_w, load_h), SOLAR_ANIM_FPS,
-        ) {
-            *pending.lock().unwrap() = Some(anim);
-            st_for_decode.lock().unwrap().solar_surface_ratio = surface_ratio;
-            return;
+        let mut decode = super::solar_decode::SolarDecode::new(solar_bytes, (VW / 8.0, SPACE_SOLAR_H / 8.0));
+        move || {
+            let finished = match decode.as_mut().map(super::solar_decode::SolarDecode::step) {
+                Some(Ok(false)) => return false,
+                Some(Ok(true)) => decode.take().map(|done| done.finish(SOLAR_ANIM_FPS, SOLAR_SURFACE_RATIO_DEFAULT)),
+                Some(Err(error)) => Some(Err(error)),
+                None => None,
+            };
+            let mut state = st_for_decode.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(Ok(solar)) = finished {
+                *pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(solar.sprite);
+                state.solar_surface_ratio = solar.surface_ratio;
+            } else {
+                // Decode failed: clear pending so later ticks/re-entries can retry.
+                state.solar_anim_pending = None;
+            }
+            true
         }
-
-        // Decode failed: clear pending so later ticks/re-entries can retry.
-        st_for_decode.lock().unwrap().solar_anim_pending = None;
     });
 }
 
@@ -313,7 +265,7 @@ pub fn tick_space_zone(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
 
     // Near-surface orbit capture for space planets. Keeps the player circling
     // just above the surface instead of being pulled into repeated impacts.
-    tick_space_planet_orbit_capture(c, st);
+    OrbitCapture::tick(c, st);
 
     // ── Solar ceiling kill zone ───────────────────────────────────────────────
     let (py, kill_y) = {
@@ -350,7 +302,7 @@ pub fn tick_space_zone(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
     tick_space_coin_magnet(c, st);
     tick_space_coin_collect(c, st);
     tick_space_welcome_text(c, st);
-    tick_space_planet_pulse(c, st, frame);
+    PlanetPulse::tick(c, st, frame);
 
     // Check return threshold: player drifted back below SPACE_RETURN_Y, or
     // oxygen out (extraction).
@@ -865,153 +817,159 @@ fn tick_space_welcome_text(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 }
 
 // ── Planet orbit capture (space mode) ───────────────────────────────────────
-fn tick_space_planet_orbit_capture(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let mut s = st.lock().unwrap();
-    if !s.in_space_mode || s.space_stasis_active {
-        s.space_orbit_locked_planet.clear();
-        s.space_orbit_speed = 0.0;
-        return;
-    }
-    if s.hooked {
-        // Hook grab explicitly breaks orbit lock so grapple can pull free.
-        s.space_orbit_locked_planet.clear();
-        s.space_orbit_speed = 0.0;
-        return;
-    }
+/// Orbit capture around space planets: staying on a held orbit, and taking one up near a surface.
+struct OrbitCapture {
+    centre: (f32, f32),
+    surface_r: f32,
+}
 
-    let (px, py, vx, vy) = (s.px, s.py, s.vx, s.vy);
-    let planet_ids: Vec<String> = s.space_planet_live.clone();
-    let locked_id = s.space_orbit_locked_planet.clone();
-    let locked_speed = s.space_orbit_speed;
-    drop(s);
-
-    // If already locked, stay on that orbit every tick for a smooth perfect ring.
-    if !locked_id.is_empty() {
-        if let Some(obj) = c.get_game_object(&locked_id) {
-            if obj.visible {
-                let surface_r = obj.planet_radius.unwrap_or(obj.size.0 * 0.5);
-                let cx = obj.position.0 + surface_r;
-                let cy = obj.position.1 + surface_r;
-                let dx = px - cx;
-                let dy = py - cy;
-                let dist = (dx * dx + dy * dy).sqrt().max(1.0);
-                let nx = dx / dist;
-                let ny = dy / dist;
-                let tx = -ny;
-                let ty = nx;
-                let mut tangential_v = if locked_speed.abs() >= SPACE_PLANET_ORBIT_MIN_TANGENTIAL {
-                    locked_speed
-                } else {
-                    let cross = dx * vy - dy * vx;
-                    let sign = if cross.abs() > 0.001 { cross.signum() } else { 1.0 };
-                    SPACE_PLANET_ORBIT_MIN_TANGENTIAL * sign
-                };
-                tangential_v = tangential_v.clamp(
-                    -SPACE_PLANET_ORBIT_MAX_TANGENTIAL,
-                    SPACE_PLANET_ORBIT_MAX_TANGENTIAL,
-                );
-
-                let orbit_r = surface_r + PLAYER_R + SPACE_PLANET_ORBIT_ALT_PAD;
-                let mut s = st.lock().unwrap();
-                s.px = cx + nx * orbit_r;
-                s.py = cy + ny * orbit_r;
-                s.vx = tx * tangential_v;
-                s.vy = ty * tangential_v;
-                s.space_orbit_speed = tangential_v;
+impl OrbitCapture {
+    /// Holds or takes up a planet orbit in space; a hook grab or stasis lets go of it.
+    fn tick(canvas: &Canvas, st: &Arc<Mutex<State>>) {
+        // Read in place under the lock (canvas reads never take it): a copy of the planet id list
+        // each tick in space was an allocation per id per tick.
+        let mut guard = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = &mut *guard;
+        if !state.in_space_mode || state.space_stasis_active || state.hooked {
+            state.space_orbit_locked_planet.clear();
+            state.space_orbit_speed = 0.0;
+            return;
+        }
+        if !state.space_orbit_locked_planet.is_empty() {
+            if Self::hold_locked_orbit(canvas, state) {
                 return;
             }
+            // Locked planet went away; clear lock and allow reacquire.
+            state.space_orbit_locked_planet.clear();
+            state.space_orbit_speed = 0.0;
         }
-
-        // Locked planet went away; clear lock and allow reacquire.
-        let mut s = st.lock().unwrap();
-        s.space_orbit_locked_planet.clear();
-        s.space_orbit_speed = 0.0;
+        Self::acquire(canvas, state);
     }
 
-    // Acquire lock only when entering near a planet surface.
-    let mut best: Option<(String, f32, f32, f32, f32)> = None; // (id, dist, cx, cy, surface_r)
-    for id in &planet_ids {
-        let Some(obj) = c.get_game_object(id) else { continue; };
-        if !obj.visible {
-            continue;
-        }
-        let surface_r = obj.planet_radius.unwrap_or(obj.size.0 * 0.5);
-        let cx = obj.position.0 + surface_r;
-        let cy = obj.position.1 + surface_r;
-        let dx = px - cx;
-        let dy = py - cy;
-        let dist = (dx * dx + dy * dy).sqrt();
-        let capture_r = surface_r + PLAYER_R + SPACE_PLANET_ORBIT_CAPTURE_PAD;
-        if dist > capture_r {
-            continue;
-        }
-
-        match &best {
-            Some((_, best_dist, _, _, _)) if dist >= *best_dist => {}
-            _ => best = Some((id.clone(), dist, cx, cy, surface_r)),
-        }
+    /// The planet's centre and surface radius, if it is on screen.
+    fn of(canvas: &Canvas, id: &str) -> Option<Self> {
+        let planet = canvas.get_game_object(id).filter(|planet| planet.visible)?;
+        let surface_r = planet.planet_radius.unwrap_or(planet.size.0 * 0.5);
+        Some(Self { centre: (planet.position.0 + surface_r, planet.position.1 + surface_r), surface_r })
     }
 
-    let Some((planet_id, dist, cx, cy, surface_r)) = best else { return; };
-    let safe_dist = dist.max(1.0);
-    let nx = (px - cx) / safe_dist;
-    let ny = (py - cy) / safe_dist;
-    let tx = -ny;
-    let ty = nx;
-
-    let mut tangential_v = vx * tx + vy * ty;
-    if tangential_v.abs() < SPACE_PLANET_ORBIT_MIN_TANGENTIAL {
-        let cross = (px - cx) * vy - (py - cy) * vx;
-        let sign = if cross.abs() > 0.001 {
-            cross.signum()
-        } else if tangential_v >= 0.0 {
-            1.0
+    /// Keeps the player on the locked planet's orbit for a smooth perfect ring; false when that
+    /// planet is gone.
+    fn hold_locked_orbit(canvas: &Canvas, state: &mut State) -> bool {
+        let Some(orbit) = Self::of(canvas, &state.space_orbit_locked_planet) else { return false };
+        let (cx, cy) = orbit.centre;
+        let (dx, dy) = (state.px - cx, state.py - cy);
+        let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+        let (nx, ny) = (dx / dist, dy / dist);
+        let tangential_v = if state.space_orbit_speed.abs() >= SPACE_PLANET_ORBIT_MIN_TANGENTIAL {
+            state.space_orbit_speed
         } else {
-            -1.0
+            let cross = dx * state.vy - dy * state.vx;
+            let sign = if cross.abs() > 0.001 { cross.signum() } else { 1.0 };
+            SPACE_PLANET_ORBIT_MIN_TANGENTIAL * sign
         };
-        tangential_v = SPACE_PLANET_ORBIT_MIN_TANGENTIAL * sign;
+        orbit.place(state, (nx, ny), tangential_v);
+        true
     }
-    tangential_v = tangential_v.clamp(
-        -SPACE_PLANET_ORBIT_MAX_TANGENTIAL,
-        SPACE_PLANET_ORBIT_MAX_TANGENTIAL,
-    );
 
-    let orbit_r = surface_r + PLAYER_R + SPACE_PLANET_ORBIT_ALT_PAD;
-    let mut s = st.lock().unwrap();
-    s.px = cx + nx * orbit_r;
-    s.py = cy + ny * orbit_r;
-    s.vx = tx * tangential_v;
-    s.vy = ty * tangential_v;
-    s.space_orbit_locked_planet = planet_id;
-    s.space_orbit_speed = tangential_v;
+    /// Takes up the orbit of the nearest planet whose capture ring the player is inside.
+    fn acquire(canvas: &Canvas, state: &mut State) {
+        let (px, py, vx, vy) = (state.px, state.py, state.vx, state.vy);
+        let mut best: Option<(usize, f32, Self)> = None;
+        for (index, id) in state.space_planet_live.iter().enumerate() {
+            let Some(orbit) = Self::of(canvas, id) else { continue };
+            let (dx, dy) = (px - orbit.centre.0, py - orbit.centre.1);
+            let dist = (dx * dx + dy * dy).sqrt();
+            let capture_r = orbit.surface_r + PLAYER_R + SPACE_PLANET_ORBIT_CAPTURE_PAD;
+            if dist > capture_r || best.as_ref().is_some_and(|(_, best_dist, _)| dist >= *best_dist) {
+                continue;
+            }
+            best = Some((index, dist, orbit));
+        }
+        let Some((index, dist, orbit)) = best else { return };
+        let (cx, cy) = orbit.centre;
+        let safe_dist = dist.max(1.0);
+        let (nx, ny) = ((px - cx) / safe_dist, (py - cy) / safe_dist);
+        let mut tangential_v = vx * -ny + vy * nx;
+        if tangential_v.abs() < SPACE_PLANET_ORBIT_MIN_TANGENTIAL {
+            let cross = (px - cx) * vy - (py - cy) * vx;
+            let sign = if cross.abs() > 0.001 {
+                cross.signum()
+            } else if tangential_v >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            tangential_v = SPACE_PLANET_ORBIT_MIN_TANGENTIAL * sign;
+        }
+        orbit.place(state, (nx, ny), tangential_v);
+        state.space_orbit_locked_planet.clone_from(&state.space_planet_live[index]);
+    }
+
+    /// Puts the player on the orbit ring along `normal`, moving along it at `tangential_v`.
+    fn place(&self, state: &mut State, normal: (f32, f32), tangential_v: f32) {
+        let tangential_v = tangential_v.clamp(-SPACE_PLANET_ORBIT_MAX_TANGENTIAL, SPACE_PLANET_ORBIT_MAX_TANGENTIAL);
+        let orbit_r = self.surface_r + PLAYER_R + SPACE_PLANET_ORBIT_ALT_PAD;
+        let (nx, ny) = normal;
+        state.px = self.centre.0 + nx * orbit_r;
+        state.py = self.centre.1 + ny * orbit_r;
+        state.vx = -ny * tangential_v;
+        state.vy = nx * tangential_v;
+        state.space_orbit_speed = tangential_v;
+    }
 }
 
 // ── Planet pulse ──────────────────────────────────────────────────────────────
 
-fn tick_space_planet_pulse(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
-    // Read in place under the lock (the canvas calls below never take it).
-    let state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (planet_data, bh_data) = (&state.space_planet_data, &state.space_blackhole_data);
+/// The slow breathing of every planet's glow in space.
+struct PlanetPulse;
 
-    for (id, _gravity_r, _strength) in planet_data {
-        if let Some(obj) = c.get_game_object_mut(id) {
-            let t = frame as f32 * 0.018;
-            let pulse = 0.82 + 0.18 * ((t.sin() + 1.0) * 0.5);
-            // Animate glow width; safe to just re-set glow with updated params.
-            let pr = C_SPACE_PLANET[0].0;
-            let pg = C_SPACE_PLANET[0].1;
-            let pb = C_SPACE_PLANET[0].2;
-            let w = 18.0 * pulse;
-            let a = (55.0 * pulse) as u8;
-            obj.set_glow(GlowConfig { color: Color(pr, pg, pb, a), width: w });
+impl PlanetPulse {
+    /// Pulses every planet's glow and turns the black holes.
+    fn tick(canvas: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
+        // Read in place under the lock (the canvas calls below never take it).
+        let state = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let glow = Self::glow_at(frame);
+        for (id, _gravity_r, _strength) in &state.space_planet_data {
+            if let Some(planet) = canvas.get_game_object_mut(id) {
+                Self::apply(planet, &glow);
+            }
+        }
+        // Black holes: subtle swirl, a visual-only spin.
+        for (id, _gravity_r, _strength) in &state.space_blackhole_data {
+            if let Some(hole) = canvas.get_game_object_mut(id) {
+                hole.rotation = (hole.rotation + 0.12).rem_euclid(360.0);
+            }
         }
     }
 
-    // Black holes: subtle swirl — slightly rotate their position (visual-only spin)
-    for (id, _gravity_r, _strength) in bh_data {
-        if let Some(obj) = c.get_game_object_mut(id) {
-            obj.rotation = (obj.rotation + 0.12).rem_euclid(360.0);
+    fn glow_at(frame: u32) -> GlowConfig {
+        let t = frame as f32 * 0.018;
+        let pulse = 0.82 + 0.18 * ((t.sin() + 1.0) * 0.5);
+        let (pr, pg, pb) = C_SPACE_PLANET[0];
+        GlowConfig { color: Color(pr, pg, pb, (55.0 * pulse) as u8), width: 18.0 * pulse }
+    }
+
+    /// Sets `glow` unless the planet already shows one that draws the same: setting a glow
+    /// rebuilds the object's highlight, and most ticks of the pulse change nothing drawn.
+    fn apply(planet: &mut GameObject, glow: &GlowConfig) {
+        let shown = planet.highlight.as_ref().and_then(|effect| effect.glow.as_ref());
+        let is_same = shown.is_some_and(|shown| {
+            shown.color == glow.color && Self::halo_texels(planet, shown.width) == Self::halo_texels(planet, glow.width)
+        });
+        if !is_same {
+            planet.set_glow(glow.clone());
         }
+    }
+
+    /// How many texels of the planet's picture a glow of `width` pads it by, as the engine sizes
+    /// a pixel-outline halo (`outline_glow::pad_texels`, clamped to 2..=48): the halo is drawn
+    /// from this and the colour alone. The picture is `images::planet_img`'s, `ceil(diameter)`
+    /// texels across.
+    fn halo_texels(planet: &GameObject, width: f32) -> u32 {
+        let diameter = planet.size.0;
+        let per_unit = diameter.ceil().max(2.0) / diameter.max(f32::EPSILON);
+        ((width * per_unit).ceil() as u32).clamp(2, 48)
     }
 }
 
@@ -2433,6 +2391,54 @@ fn tick_space_coin_collect(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 crate::constants::ASSET_COIN_SFX_2,
                 SoundOptions::new().volume(sfx_vol(c, 0.45)),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlanetPulse;
+    use quartz::{Color, GameObject, GlowConfig, Image, ShapeType};
+
+    fn planet(visual_r: f32) -> GameObject {
+        let (mut ctx, _rx) = prism::Context::new();
+        let img = crate::images::planet_img_cached(visual_r, visual_r, 90, 160, 255);
+        let d = visual_r * 2.0;
+        let mut planet = GameObject::new_rect(
+            &mut ctx, "sp_planet_test".into(),
+            Some(Image { recolor: None, shape: ShapeType::Ellipse(0.0, (d, d), 0.0), image: img, color: None }),
+            (d, d), (0.0, 0.0), vec![], (0.0, 0.0), (1.0, 1.0), 0.0,
+        );
+        planet.set_glow(GlowConfig { color: Color(90, 160, 255, 55), width: 18.0 });
+        planet
+    }
+
+    fn glow_colour(planet: &GameObject) -> Color {
+        planet.highlight.as_ref().and_then(|h| h.glow.as_ref()).map(|g| g.color).expect("planet has a glow")
+    }
+
+    /// A planet that skips the pulse's unchanged ticks draws the same halo, in the same colour,
+    /// on every tick as one that sets its glow every tick.
+    #[test]
+    fn pulse_skips_only_ticks_that_draw_the_same() {
+        for visual_r in [61.3f32, 140.0, 233.7] {
+            let mut every_tick = planet(visual_r);
+            let mut skipping = planet(visual_r);
+            let mut rebuilds = 0;
+            for frame in 0..800 {
+                let glow = PlanetPulse::glow_at(frame);
+                every_tick.set_glow(glow.clone());
+                let width_before = skipping.highlight.as_ref().and_then(|h| h.glow.as_ref()).map(|g| g.width);
+                PlanetPulse::apply(&mut skipping, &glow);
+                let width_after = skipping.highlight.as_ref().and_then(|h| h.glow.as_ref()).map(|g| g.width);
+                if width_before != width_after { rebuilds += 1; }
+                let (drawn, expected) = (skipping.glow_image_for_test(), every_tick.glow_image_for_test());
+                assert!(drawn.is_some() && expected.is_some(), "planet glows follow the outline");
+                assert!(std::sync::Arc::ptr_eq(&drawn.unwrap(), &expected.unwrap()), "same halo at r {visual_r} frame {frame}");
+                assert_eq!(glow_colour(&skipping), glow_colour(&every_tick), "same colour at r {visual_r} frame {frame}");
+                assert_eq!(skipping.glow_shape_for_test(), every_tick.glow_shape_for_test());
+            }
+            assert!(rebuilds < 200, "pulse rebuilt the glow {rebuilds} times in 800 ticks at r {visual_r}");
         }
     }
 }

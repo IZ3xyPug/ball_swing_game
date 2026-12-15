@@ -73,9 +73,9 @@ pub fn active(c: &Canvas) -> bool { c.get_bool("death_screen") }
 /// Build the title and labels' art now (a background thread at app start),
 /// so dying does not stall while it is rendered.
 pub fn prewarm() {
-    let _ = crate::menu_look::glow_text(TITLE_TEXT, TITLE_PX);
-    let _ = crate::menu_look::glow_text("RETRY", LABEL_PX);
-    let _ = crate::menu_look::glow_text("MENU", LABEL_PX);
+    crate::menu_look::warm_glow_text("death_warm", TITLE_TEXT, TITLE_PX);
+    crate::menu_look::warm_glow_text("death_warm", "RETRY", LABEL_PX);
+    crate::menu_look::warm_glow_text("death_warm", "MENU", LABEL_PX);
     let _ = veil_img();
 }
 

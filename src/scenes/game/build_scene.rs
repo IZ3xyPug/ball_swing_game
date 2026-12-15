@@ -46,76 +46,148 @@ fn compute_bg_images() -> BgImages {
 }
 
 fn compute_bg_images_inner() -> BgImages {
-    let bg_w = VW as u32;
-    let bg_h = VH as u32;
-    let starfield = star_field(bg_w, bg_h, STARFIELD_STAR_COUNT, 0xCAFE_BABE);
-    // Explicit type annotation lets Rust auto-deref Arc<RgbaImage> → &RgbaImage.
-    let sf: &image::RgbaImage = &starfield.image;
+    let mut build = BgImagesBuild::new();
+    build.ground = Some(build.ground_picture());
+    build.vivid = Some(build.vivid_picture());
+    // Earth is the original photo, tinted to the background colour.
+    // One per background colour, built side by side (each is a full-size
+    // picture; one after another they took most of the build's time).
+    // The web has one thread (and QUARTZ_WEB_PATHS=1 takes its path natively),
+    // so there they are built one after another.
+    let palettes: Vec<image::RgbaImage> = if quartz::background::Background::has_threads() {
+        std::thread::scope(|scope| {
+            let build = &build;
+            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || build.palette(colour))).collect();
+            handles.into_iter().map(|h| h.join().expect("palette")).collect()
+        })
+    } else {
+        SHOP_BG_COLORS.iter().map(|&colour| build.palette(colour)).collect()
+    };
+    for palette in palettes { build.add_palette(palette); }
+    build.finish()
+}
+
+/// The sky pictures part way through their build. On the web each piece is one step of a
+/// warm-up job: built whole they held a frame for 223 ms.
+struct BgImagesBuild {
+    starfield: Arc<image::RgbaImage>,
+    /// Earth's photo, sized to the sky and curved (every palette tints it).
+    ground: Option<image::RgbaImage>,
+    vivid: Option<image::RgbaImage>,
+    palettes: Vec<Arc<image::RgbaImage>>,
+    palettes_flip: Vec<Arc<image::RgbaImage>>,
+}
+
+impl BgImagesBuild {
+    const SIZE: (u32, u32) = (VW as u32, VH as u32);
+
+    fn new() -> Self {
+        let (bg_w, bg_h) = Self::SIZE;
+        let starfield = star_field(bg_w, bg_h, STARFIELD_STAR_COUNT, 0xCAFE_BABE).image;
+        Self { starfield, ground: None, vivid: None, palettes: Vec::new(), palettes_flip: Vec::new() }
+    }
+
+    /// Starts the build on the web path, a piece per step; on a thread, whole.
+    fn warm() {
+        if quartz::background::Background::has_threads() {
+            BgImagesBuild::warm();
+            return;
+        }
+        crate::web_steps::WebSteps::run("build_scene_warm", || {
+            let mut build = Some(Self::new());
+            move || {
+                let Some(current) = build.as_mut().filter(|_| BG_IMAGES.get().is_none()) else { return true };
+                if current.add_next_piece() {
+                    return false;
+                }
+                if let Some(done) = build.take() {
+                    let _ = BG_IMAGES.set(done.finish());
+                }
+                true
+            }
+        });
+    }
+
+    /// Builds the next piece; false once every piece is in.
+    fn add_next_piece(&mut self) -> bool {
+        if self.ground.is_none() {
+            self.ground = Some(self.ground_picture());
+        } else if self.vivid.is_none() {
+            self.vivid = Some(self.vivid_picture());
+        } else if let Some(&colour) = SHOP_BG_COLORS.get(self.palettes.len()) {
+            let palette = self.palette(colour);
+            self.add_palette(palette);
+        } else {
+            return false;
+        }
+        true
+    }
 
     // Aurora image decoded once; Triangle filter is imperceptible for a bg
-    // and is ~10× faster than Lanczos3.
-    let grad_start = {
+    // and is ~10x faster than Lanczos3.
+    fn ground_picture(&self) -> image::RgbaImage {
+        let (bg_w, bg_h) = Self::SIZE;
         let aurora = image::load_from_memory(include_bytes!("../../../assets/aurora_earth.gif"))
             .expect("aurora_earth.gif decode")
             .to_rgba8();
         let big = image::imageops::resize(&aurora, bg_w, bg_h, image::imageops::FilterType::Triangle);
         // Earth bends away at the picture's edges like the other planets.
         curve_planet(&big)
-    };
+    }
 
-    let grad_vivid = gradient_rect(bg_w, bg_h, (8, 26, 74), (104, 194, 255));
-    let blend_h = bg_h / 8;
+    fn vivid_picture(&self) -> image::RgbaImage {
+        let (bg_w, bg_h) = Self::SIZE;
+        let grad_vivid = gradient_rect(bg_w, bg_h, (8, 26, 74), (104, 194, 255));
+        composite_starfield_gradient(&self.starfield, &grad_vivid, bg_w, bg_h, bg_h / 8)
+    }
 
-    let vivid = composite_starfield_gradient(sf, &grad_vivid, bg_w, bg_h, blend_h);
-
-    // Earth is the original photo, tinted to the background colour.
-    // One per background colour, built side by side (each is a full-size
-    // picture; one after another they took most of the build's time).
-    // The web has one thread (and QUARTZ_WEB_PATHS=1 takes its path natively),
-    // so there they are built one after another.
-    let palette = |(pr, pg, pb): (u8, u8, u8)| {
-        let mut tinted = grad_start.clone();
+    fn palette(&self, (pr, pg, pb): (u8, u8, u8)) -> image::RgbaImage {
+        let (bg_w, bg_h) = Self::SIZE;
+        let mut tinted = self.ground.clone().unwrap_or_else(|| self.ground_picture());
         for px in tinted.pixels_mut() {
             px[0] = (px[0] as f32 * 0.30 + pr as f32 * 0.70).min(255.0) as u8;
             px[1] = (px[1] as f32 * 0.30 + pg as f32 * 0.70).min(255.0) as u8;
             px[2] = (px[2] as f32 * 0.30 + pb as f32 * 0.70).min(255.0) as u8;
         }
-        composite_starfield_gradient(sf, &tinted, bg_w, bg_h, blend_h)
-    };
-    let palettes: Vec<image::RgbaImage> = if quartz::background::Background::has_threads() {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = SHOP_BG_COLORS.iter().map(|&colour| scope.spawn(move || palette(colour))).collect();
-            handles.into_iter().map(|h| h.join().expect("palette")).collect()
-        })
-    } else {
-        SHOP_BG_COLORS.iter().map(|&colour| palette(colour)).collect()
-    };
-    let palettes_flip: Vec<Arc<image::RgbaImage>> =
-        palettes.iter().map(|img| Arc::new(flip_image_vertical(img))).collect();
-    let palettes: Vec<Arc<image::RgbaImage>> = palettes.into_iter().map(Arc::new).collect();
+        composite_starfield_gradient(&self.starfield, &tinted, bg_w, bg_h, bg_h / 8)
+    }
 
-    let space = starfield.image.clone();
+    fn add_palette(&mut self, palette: image::RgbaImage) {
+        self.palettes_flip.push(Arc::new(flip_image_vertical(&palette)));
+        self.palettes.push(Arc::new(palette));
+    }
 
-    // The moving stars, transparent between them, and faded out over the
-    // planet: these panels cover the whole sky, so their stars were showing
-    // on the planet's ground as if through gaps in it.
-    let transparent_stars = {
-        let mut img: image::RgbaImage = (*sf).clone();
-        let (fade0, fade1) = (bg_h as f32 * 0.62, bg_h as f32 * 0.78);
-        for (_, y, pixel) in img.enumerate_pixels_mut() {
-            if pixel[0] < 20 && pixel[1] < 20 && pixel[2] < 25 {
-                pixel[3] = 0;
+    fn finish(mut self) -> BgImages {
+        let (_, bg_h) = Self::SIZE;
+        // The moving stars, transparent between them, and faded out over the
+        // planet: these panels cover the whole sky, so their stars were showing
+        // on the planet's ground as if through gaps in it.
+        let transparent_stars = {
+            let mut img: image::RgbaImage = (*self.starfield).clone();
+            let (fade0, fade1) = (bg_h as f32 * 0.62, bg_h as f32 * 0.78);
+            for (_, y, pixel) in img.enumerate_pixels_mut() {
+                if pixel[0] < 20 && pixel[1] < 20 && pixel[2] < 25 {
+                    pixel[3] = 0;
+                }
+                let k = 1.0 - ((y as f32 - fade0) / (fade1 - fade0)).clamp(0.0, 1.0);
+                pixel[3] = (pixel[3] as f32 * k) as u8;
             }
-            let k = 1.0 - ((y as f32 - fade0) / (fade1 - fade0)).clamp(0.0, 1.0);
-            pixel[3] = (pixel[3] as f32 * k) as u8;
+            Arc::new(img)
+        };
+        let vivid = match self.vivid.take() {
+            Some(vivid) => vivid,
+            None => self.vivid_picture(),
+        };
+        let vivid_flip = Arc::new(flip_image_vertical(&vivid));
+        BgImages {
+            vivid: Arc::new(vivid),
+            vivid_flip,
+            palettes: self.palettes,
+            palettes_flip: self.palettes_flip,
+            space: self.starfield,
+            transparent_stars,
         }
-        Arc::new(img)
-    };
-
-    let vivid_flip = Arc::new(flip_image_vertical(&vivid));
-    let vivid = Arc::new(vivid);
-
-    BgImages { vivid, vivid_flip, palettes, palettes_flip, space, transparent_stars }
+    }
 }
 
 /// The same gentle limb curve the generated planets have
@@ -1067,7 +1139,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     // Kick off background image computation immediately so the tutorial scene
     // renders without delay. By the time the player navigates to the game scene
     // the images are ready. The OnceLock guarantees exactly-once computation.
-    quartz::background::Background::run("build_scene_warm", || { BG_IMAGES.get_or_init(compute_bg_images); });
+    BgImagesBuild::warm();
     super::sky_extras::prewarm();
     // Everything else the FIRST run builds on first touch, warmed now, at
     // app start. Warmed in the game's own `on_enter` (below) it was too late:
@@ -1075,15 +1147,16 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
     // PLAY froze ~0.6 s (debug) at the end of the menu's dive while the
     // cannon frames and node art decoded. The shutter's art is the same story
     // for the first trip back to the menu.
-    quartz::background::Background::run("build_scene_warm", || {
-        super::helpers::prewarm_hook_artifact();
-        super::helpers::prewarm_hook_artifact_green();
-        super::helpers::prewarm_zero_g_overlay();
-        super::gravity_cannon::prewarm();
-        crate::transition::prewarm();
-        super::death_screen::prewarm();
-        super::boss::fx_kit::prewarm();
-    });
+    // One piece at a time on the web, where together they held a frame for 46 ms.
+    crate::web_steps::WebSteps::run_each("build_scene_warm", vec![
+        Box::new(super::helpers::prewarm_hook_artifact),
+        Box::new(super::helpers::prewarm_hook_artifact_green),
+        Box::new(super::helpers::prewarm_zero_g_overlay),
+        Box::new(super::gravity_cannon::prewarm),
+        Box::new(crate::transition::prewarm),
+        Box::new(super::death_screen::prewarm),
+        Box::new(super::boss::fx_kit::prewarm),
+    ]);
 
     // Build all game objects and pool structures.
     let (scene, pools) = bootstrap::build_scene_objects(ctx);

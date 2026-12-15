@@ -39,6 +39,7 @@ pub(crate) mod juice;
 mod hangar;
 mod hangar_screen;
 pub mod space_zone;
+pub mod solar_decode;
 pub(crate) mod build_scene;
 
 pub use build_scene::{build_game_scene, register_pause_ui_handlers};
