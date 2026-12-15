@@ -382,6 +382,12 @@ To SEE an effect before it reaches a device:
   every tick, or its trails drain into a knot on the frozen source.
 - Large 2D effects are FILL-bound, not CPU-bound: count drawn area first. A
   straight polyline needs ONE quad.
+- Code that runs every tick looks pooled objects up with
+  `pooled_name!("prefix_", cap, i)` (`src/lib.rs`), never `&format!("prefix_{i}")`:
+  the names are built once per call site. Read `State` lists in place under the
+  lock instead of cloning them each tick (canvas calls never take that lock),
+  and give an object a new image only when its art or tint changes (`set_image`
+  boxes a new drawable; decor keeps the last look in `State::decor_shown`).
 
 ### quartz API shape (things that compile but do the wrong thing, or do not compile)
 - Import from `quartz::prelude::*`, never from `prism` or `crystalline` directly.
@@ -570,6 +576,12 @@ To SEE an effect before it reaches a device:
 - **The wasm got twice as big when the spawns were fixed (38 -> 76 MB).** Not
   a leak: std's spawn always fails on wasm, so LLVM had dropped every closure a
   spawn would run, and the art those closures embed. 76 MB is the real size.
+- **A long `Background::run` job stalls the page.** The web runs queued jobs
+  on the game thread, a whole job at a time. Split big warm-ups into one job
+  per piece (the hangar queues a job per art piece and screen frame, then one
+  that opens the stations: `hangar.rs` `Piece::queue_warm_up`). Natively it
+  stays one thread job. Check with `QUARTZ_WEB_PATHS=1` and the frame log's
+  worst tick.
 - **No touch controls in a phone browser.** `mobile_controls_enabled()` was
   `cfg!(target_os = "android")`. It now also asks the page (`(pointer: coarse)`).
 

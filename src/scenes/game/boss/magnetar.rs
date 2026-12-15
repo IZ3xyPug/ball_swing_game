@@ -389,7 +389,7 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let spin_sign = st.lock().unwrap().magnetar_spin;
     let mut strike: Option<(f32, f32)> = None;
     for k in 0..MAGNETAR_BEAMS {
-        let id = format!("magnetar_beam_{k}");
+        let id = pooled_name!("magnetar_beam_", 64, k);
         let this = beams.iter().find(|b| b.0 == k);
         let Some(&(_, start, dir, len)) = this.filter(|_| charging_up || live) else {
             c.clear_effect(&id);
@@ -541,7 +541,7 @@ pub(crate) fn tick_magnetar(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         None
     };
     for (i, f) in frames.iter().enumerate() {
-        let part = format!("magnetar_part_{i}");
+        let part = pooled_name!("magnetar_part_", 64, i);
         let size = magnetar_part_size(i);
         if !f.alive {
             c.clear_effect(&part);

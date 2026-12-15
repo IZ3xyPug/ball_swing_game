@@ -120,7 +120,14 @@ pub fn reset() {
     }
     // Build the art now, off the game thread, so the first hangar is ready.
     static WARM: OnceLock<()> = OnceLock::new();
-    WARM.get_or_init(|| { quartz::background::Background::run("hangar_warm", || {
+    WARM.get_or_init(|| {
+        // The web has no thread: there every piece is its own queued job, a
+        // frame's share at a time, where one job for all of them stalled the page.
+        if !quartz::background::Background::has_threads() {
+            Piece::queue_warm_up();
+            return;
+        }
+        quartz::background::Background::run("hangar_warm", || {
         let t0 = web_time::Instant::now();
         let _ = art();
         let _ = super::hangar_screen::frames();
@@ -130,7 +137,8 @@ pub fn reset() {
             if std::env::var("HANGAR_WARM_LOG").is_ok() { eprintln!("hangar warm: outer({t}) at {:.2}s", t0.elapsed().as_secs_f32()); }
         }
         WARM_READY.store(true, std::sync::atomic::Ordering::Release);
-    }); });
+    });
+    });
 }
 
 // ── Materials, after the transition's door ──────────────────────────────────
@@ -1454,10 +1462,8 @@ fn front_spot(lx: f32, y: f32, len: f32) -> Spot {
 fn art() -> &'static Art {
     static A: OnceLock<Art> = OnceLock::new();
     A.get_or_init(|| {
-        let (a, b) = BANDS[2];
-        let at = |x0: f32| Arc::new(render(x0, a, TILE_W + OVERLAP, b - a, REF_LEN, &|x, y| front_spot(x, y, REF_LEN)));
-        let back = |x0: f32| Arc::new(render_at(x0, a - BACK_OVS, TILE_W + OVERLAP, b - a + 2.0 * BACK_OVS, REF_LEN,
-            &|x, y| back_spot(x, y, REF_LEN), BACK_ART));
+        let at = |x0: f32| Piece::Front(x0.to_bits()).built();
+        let back = |x0: f32| Piece::Back(x0.to_bits()).built();
         // The corridor's bays by parity (the first corridor bay is even).
         let walls = [at((HB_TILES as f32) * TILE_W), at((HB_TILES as f32 + 1.0) * TILE_W)];
         let hb_in = (0..HB_TILES).map(|i| at(i as f32 * TILE_W)).collect();
@@ -1465,10 +1471,9 @@ fn art() -> &'static Art {
         let walls_back = [back((HB_TILES as f32) * TILE_W), back((HB_TILES as f32 + 1.0) * TILE_W)];
         let hb_in_back = (0..HB_TILES).map(|i| back(i as f32 * TILE_W)).collect();
         let hb_out_back = (0..HB_TILES).map(|i| back(REF_LEN - HB_W + i as f32 * TILE_W)).collect();
-        let end_in = END_BANDS.map(|(a, b)| Arc::new(render(-MOUTH_OUT, a, MOUTH_OUT + PILLAR_W, b - a, REF_LEN, &mouth)));
-        let end_out = end_in.clone().map(|i| { let mut f = (*i).clone(); image::imageops::flip_horizontal_in_place(&mut f); Arc::new(f) });
-        let in_over = Arc::new(render(0.0, a, TILE_W + OVERLAP, b - a, REF_LEN,
-            &|x, y| if entrance_over(x, y) { front_spot(x, y, REF_LEN) } else { Spot::empty() }));
+        let end_in = [0, 1, 2].map(|band| Piece::Mouth(band).built());
+        let end_out = [0, 1, 2].map(|band| Piece::MouthFlipped(band).built());
+        let in_over = Piece::EntranceOver.built();
         Art { walls, hb_in, hb_out, walls_back, hb_in_back, hb_out_back, end_in, end_out, in_over }
     })
 }
@@ -1479,13 +1484,108 @@ fn outer(tiles: usize) -> Arc<Vec<[Arc<Img>; 4]>> {
     static O: OnceLock<Mutex<std::collections::HashMap<usize, Arc<Vec<[Arc<Img>; 4]>>>>> = OnceLock::new();
     let m = O.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Some(v) = m.lock().unwrap().get(&tiles) { return v.clone(); }
-    let len = tiles as f32 * TILE_W;
-    let v: Vec<[Arc<Img>; 4]> = (0..tiles).map(|i| {
-        [0usize, 1, 3, 4].map(|b| { let (a, bb) = BANDS[b]; Arc::new(render(i as f32 * TILE_W, a, TILE_W + OVERLAP, bb - a, len, &|x, y| station(x, y, len))) })
+    let v: Vec<[Arc<Img>; 4]> = (0..tiles).map(|tile| {
+        [0usize, 1, 3, 4].map(|band| Piece::Outer { tiles, tile, band }.built())
     }).collect();
     let v = Arc::new(v);
     m.lock().unwrap().insert(tiles, v.clone());
     v
+}
+
+/// One rendered piece of the station's art (`art`, `outer`), built once by
+/// whichever caller asks first. Separate pieces let the web build them one
+/// background job each; native builds them all on one warm-up thread.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Piece {
+    /// A bay's front layer from world x (its `f32` bits) along the reference hall.
+    Front(u32),
+    /// The same bay's back layer.
+    Back(u32),
+    /// The entrance housing in `END_BANDS[band]`, and its mirror for the exit.
+    Mouth(usize),
+    MouthFlipped(usize),
+    /// The hall's wall over the player at the entrance (see `entrance_over`).
+    EntranceOver,
+    /// The outside of a bay `tiles` long: one tile in one of `BANDS`.
+    Outer { tiles: usize, tile: usize, band: usize },
+}
+
+impl Piece {
+    /// The bay lengths the warm-up builds the outside for.
+    const WARM_LENGTHS: std::ops::RangeInclusive<usize> = 10..=12;
+
+    fn render(self) -> Img {
+        let (a, b) = BANDS[2];
+        match self {
+            Piece::Front(x0) => render(f32::from_bits(x0), a, TILE_W + OVERLAP, b - a, REF_LEN, &|x, y| front_spot(x, y, REF_LEN)),
+            Piece::Back(x0) => render_at(f32::from_bits(x0), a - BACK_OVS, TILE_W + OVERLAP, b - a + 2.0 * BACK_OVS, REF_LEN,
+                &|x, y| back_spot(x, y, REF_LEN), BACK_ART),
+            Piece::Mouth(band) => {
+                let (top, bottom) = END_BANDS[band];
+                render(-MOUTH_OUT, top, MOUTH_OUT + PILLAR_W, bottom - top, REF_LEN, &mouth)
+            }
+            Piece::MouthFlipped(band) => {
+                let mut flipped = (*Piece::Mouth(band).built()).clone();
+                image::imageops::flip_horizontal_in_place(&mut flipped);
+                flipped
+            }
+            Piece::EntranceOver => render(0.0, a, TILE_W + OVERLAP, b - a, REF_LEN,
+                &|x, y| if entrance_over(x, y) { front_spot(x, y, REF_LEN) } else { Spot::empty() }),
+            Piece::Outer { tiles, tile, band } => {
+                let len = tiles as f32 * TILE_W;
+                let (top, bottom) = BANDS[band];
+                render(tile as f32 * TILE_W, top, TILE_W + OVERLAP, bottom - top, len, &|x, y| station(x, y, len))
+            }
+        }
+    }
+
+    fn built(self) -> Arc<Img> {
+        static BUILT: OnceLock<Mutex<std::collections::HashMap<Piece, Arc<Img>>>> = OnceLock::new();
+        let built = BUILT.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+        if let Some(done) = built.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&self) {
+            return done.clone();
+        }
+        // Rendered outside the lock, so pieces on other threads are not held up.
+        let fresh = Arc::new(self.render());
+        built.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(self).or_insert(fresh).clone()
+    }
+
+    /// Every piece `art` and the warmed `outer` lengths are made of, in the order `art` asks.
+    fn warm_list() -> Vec<Piece> {
+        let tile = |i: usize| (i as f32 * TILE_W).to_bits();
+        let corridor = [HB_TILES as f32 * TILE_W, (HB_TILES as f32 + 1.0) * TILE_W].map(f32::to_bits);
+        let bay_out = |i: usize| (REF_LEN - HB_W + i as f32 * TILE_W).to_bits();
+        let mut pieces: Vec<Piece> = corridor.iter().map(|&x0| Piece::Front(x0)).collect();
+        pieces.extend((0..HB_TILES).map(|i| Piece::Front(tile(i))));
+        pieces.extend((0..HB_TILES).map(|i| Piece::Front(bay_out(i))));
+        pieces.extend(corridor.iter().map(|&x0| Piece::Back(x0)));
+        pieces.extend((0..HB_TILES).map(|i| Piece::Back(tile(i))));
+        pieces.extend((0..HB_TILES).map(|i| Piece::Back(bay_out(i))));
+        pieces.extend((0..END_BANDS.len()).flat_map(|band| [Piece::Mouth(band), Piece::MouthFlipped(band)]));
+        pieces.push(Piece::EntranceOver);
+        for tiles in Self::WARM_LENGTHS {
+            pieces.extend((0..tiles).flat_map(|tile| [0, 1, 3, 4].map(|band| Piece::Outer { tiles, tile, band })));
+        }
+        pieces
+    }
+
+    /// The web's warm-up: a job per piece and per screen frame, then one that
+    /// gathers them (all built by then) and opens the stations.
+    fn queue_warm_up() {
+        use quartz::background::Background;
+        for piece in Self::warm_list() {
+            Background::run("hangar_piece", move || { let _ = piece.built(); });
+        }
+        for index in 0..super::hangar_screen::FRAMES {
+            Background::run("hangar_screen", move || { let _ = super::hangar_screen::ScreenLoop::frame(index); });
+        }
+        Background::run("hangar_warm", || {
+            let _ = art();
+            let _ = super::hangar_screen::frames();
+            for tiles in Self::WARM_LENGTHS { let _ = outer(tiles); }
+            WARM_READY.store(true, std::sync::atomic::Ordering::Release);
+        });
+    }
 }
 
 // ── Objects ──────────────────────────────────────────────────────────────────

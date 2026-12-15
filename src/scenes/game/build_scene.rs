@@ -1763,7 +1763,7 @@ pub fn build_game_scene(ctx: &mut Context) -> Scene {
                 phase_cine: PhaseCine::default(), phase_cine_done: 0,
                 titan_clock: 0, titan_clock_ticks: 0, titan_orbit: 0.0, titan_flares: 0,
                 decor: Vec::new(), decor_cam_prev: None, decor_player_prev_x: None, decor_travel: 0.0,
-                decor_next_at: 0.0, decor_last_kind: None, decor_ticks: 0,
+                decor_next_at: 0.0, decor_last_kind: None, decor_ticks: 0, decor_shown: [None; DECOR_OBJECTS],
                 titan_charged: false, titan_burn_timer: 0, titan_guide_node: String::new(),
                 titan_reshelter: false, titan_volley_next: false, grab_lockout_ticks: 0,
                 boss_contact_cooldown: 0,

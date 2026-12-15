@@ -228,7 +228,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let mut lines = Vec::new();
     if f.t % 2 == 0 || frozen {
         for i in 0..BOSS_GENERATOR_COUNT {
-            let Some((pos, size, rot, vis)) = c.get_game_object(&format!("boss_gen_tether_{i}"))
+            let Some((pos, size, rot, vis)) = c.get_game_object(&pooled_name!("boss_gen_tether_", 64, i))
                 .map(|o| (o.position, o.size, o.rotation, o.visible)) else { continue };
             if !vis || size.0 < 20.0 { continue; }
             let d = (rot.to_radians().cos(), rot.to_radians().sin());

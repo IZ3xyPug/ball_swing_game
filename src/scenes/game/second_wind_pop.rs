@@ -177,7 +177,7 @@ fn tick(c: &mut Canvas) {
     // tumbling; green and gold like the totem's, with a few of the heart's red.
     let since = (tf - RISE as f32 * 0.6).max(0.0);
     for i in 0..SPARKS {
-        let id = format!("sw_pop_spark_{i}");
+        let id = pooled_name!("sw_pop_spark_", 64, i);
         if since <= 0.0 {
             if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
             continue;

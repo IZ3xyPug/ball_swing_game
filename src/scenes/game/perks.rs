@@ -247,7 +247,7 @@ pub fn tick_reward(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let ei = 1.0 - (1.0 - ki).powi(3);
         let y = CARD_Y + (1.0 - ei) * 120.0;
         let (r, g, b) = p.rgb();
-        if let Some(o) = c.get_game_object_mut(&format!("reward_card_{i}")) {
+        if let Some(o) = c.get_game_object_mut(&pooled_name!("reward_card_", 64, i)) {
             let mut img = crate::menu_look::glass(CARD_W, CARD_H, [r, g, b], true);
             img.color = Some(Color(255, 255, 255, (ei * 255.0) as u8));
             o.set_image(img);

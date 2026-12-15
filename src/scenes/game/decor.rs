@@ -377,6 +377,7 @@ fn forward_only(k: &DecorKind) -> bool {
 
 /// Pooled decor objects, and the most that may be live at once.
 pub const DECOR_POOL: usize = 4;
+const _: () = assert!(2 * DECOR_POOL == DECOR_OBJECTS, "decor_shown holds every pooled decor object");
 pub const DECOR_MAX_LIVE: usize = 3;
 /// World px of camera travel between pieces, and before the first one.
 pub const DECOR_GAP: (f32, f32) = (7_500.0, 13_500.0);
@@ -485,7 +486,7 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         for d in s.decor.iter_mut() { d.active = false; }
         drop(s);
         for i in live {
-            for id in [decor_id(i), decor_back_id(i)] {
+            for id in [pooled_name!("bg_decor_", DECOR_POOL, i), pooled_name!("bg_decor_back_", DECOR_POOL, i)] {
                 if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
             }
         }
@@ -572,8 +573,9 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     // Move: parallax with the camera, plus each kind's own drift.
     let mut rare_seen: Option<&'static str> = None;
-    let mut draw: Vec<(usize, DecorSlot, f32, f32)> = Vec::new();
-    let mut gone: Vec<usize> = Vec::new();
+    // Fixed slots, not Vecs: this runs every tick.
+    let mut draw: [Option<(DecorSlot, f32, f32)>; DECOR_POOL] = [None; DECOR_POOL];
+    let mut gone = [false; DECOR_POOL];
     for (i, d) in s.decor.iter_mut().enumerate() {
         if !d.active { continue; }
         let k = &DECOR_KINDS[d.kind];
@@ -607,19 +609,20 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let off_vertically = !(forward_only(k) && sky.is_some()) && (d.y < -size || d.y > VH + size);
         if d.x < -size || d.x > VW + size * 1.2 || off_vertically {
             d.active = false;
-            gone.push(i);
+            if let Some(slot) = gone.get_mut(i) { *slot = true; }
             continue;
         }
-        draw.push((i, *d, size, sky_s));
+        if let Some(slot) = draw.get_mut(i) { *slot = Some((*d, size, sky_s)); }
     }
+    let mut shown = s.decor_shown;
     drop(s);
 
-    for i in gone {
-        for id in [decor_id(i), decor_back_id(i)] {
+    for (i, _) in gone.iter().enumerate().filter(|(_, is_gone)| **is_gone) {
+        for id in [pooled_name!("bg_decor_", DECOR_POOL, i), pooled_name!("bg_decor_back_", DECOR_POOL, i)] {
             if let Some(o) = c.get_game_object_mut(&id) { o.visible = false; }
         }
     }
-    for (i, d, size, sky_s) in draw {
+    for (i, (d, size, sky_s)) in draw.iter().enumerate().filter_map(|(i, piece)| piece.map(|piece| (i, piece))) {
         let k = &DECOR_KINDS[d.kind];
         let bob = if k.bob { (t * 0.03 + d.phase).sin() * size * 0.04 } else { 0.0 };
         // Quantised so the upscale cache holds a handful of sizes, not one
@@ -635,7 +638,9 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         // Far planets behind the moving stars, the rest in front: draw with
         // one twin, hide the other.
         let behind = forward_only(k) && d.depth >= PLANET_BEHIND_STARS_DEPTH;
-        let (id, other) = if behind { (decor_back_id(i), decor_id(i)) } else { (decor_id(i), decor_back_id(i)) };
+        let (front, back) = (pooled_name!("bg_decor_", DECOR_POOL, i), pooled_name!("bg_decor_back_", DECOR_POOL, i));
+        let (id, other) = if behind { (back, front) } else { (front, back) };
+        let shown_at = if behind { DECOR_POOL + i } else { i };
         if let Some(o) = c.get_game_object_mut(&other) { o.visible = false; }
         if let Some(o) = c.get_game_object_mut(&id) {
             o.size = (size, size);
@@ -652,13 +657,20 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let v = (255.0 * depth_look(d.depth).2 * height_brightness(d.y, sky_s)).clamp(0.0, 255.0) as u8;
                 (v, v, v, 255)
             } else { k.tint };
-            o.set_image(Image { recolor: None,
-                shape: ShapeType::Rectangle(0.0, (size, size), 0.0),
-                image: img,
-                color: Some(Color(r, g, b, a)),
-            });
+            // Set only when the art or its tint changes: a new drawable every
+            // tick cost an allocation per piece and drew the same pixels.
+            let look = (Arc::as_ptr(&img) as usize, [r, g, b, a]);
+            if shown.get(shown_at).copied().flatten() != Some(look) {
+                o.set_image(Image { recolor: None,
+                    shape: ShapeType::Rectangle(0.0, (size, size), 0.0),
+                    image: img,
+                    color: Some(Color(r, g, b, a)),
+                });
+                if let Some(slot) = shown.get_mut(shown_at) { *slot = Some(look); }
+            }
         }
     }
+    st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).decor_shown = shown;
     if let Some(name) = rare_seen {
         // For achievements ("I saw a whale!"): the oddity just came into view.
         c.set_var("decor_rare_seen", Value::Str(name.to_string()));
@@ -669,6 +681,14 @@ pub fn tick_decor(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pooled_names_match_the_formatted_ids_inside_and_past_the_pool() {
+        for i in 0..DECOR_POOL + 2 {
+            assert_eq!(*pooled_name!("bg_decor_", DECOR_POOL, i), *decor_id(i));
+            assert_eq!(*pooled_name!("bg_decor_back_", DECOR_POOL, i), *decor_back_id(i));
+        }
+    }
 
     #[test]
     fn every_piece_of_decor_decodes() {

@@ -2,6 +2,20 @@ use quartz::*;
 use ramp::prism;
 use ramp::Drawable;
 
+/// A pooled object's name, `"{prefix}{index}"`, for loops that run every tick:
+/// the names `0..cap` are built once per call site and lent out, so a lookup by
+/// name formats and allocates nothing. An index past `cap` is formatted as before.
+macro_rules! pooled_name {
+    ($prefix:literal, $cap:expr, $index:expr) => {{
+        static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        let slot: usize = $index;
+        match NAMES.get_or_init(|| (0..$cap).map(|n| format!(concat!($prefix, "{}"), n)).collect()).get(slot) {
+            Some(name) => std::borrow::Cow::Borrowed(name.as_str()),
+            None => std::borrow::Cow::<'static, str>::Owned(format!(concat!($prefix, "{}"), slot)),
+        }
+    }};
+}
+
 mod constants;
 mod audio_state;
 mod images;

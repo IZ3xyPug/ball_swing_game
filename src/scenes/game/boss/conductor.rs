@@ -1284,7 +1284,7 @@ fn draw_conductor(c: &mut Canvas, st: &Arc<Mutex<State>>, core: (f32, f32)) {
             + since * 0.10;
         let sx = core.0 + ang.cos() * CONDUCTOR_SPAR_R;
         let sy = core.1 + ang.sin() * CONDUCTOR_SPAR_R;
-        if let Some(o) = c.get_game_object_mut(&format!("conductor_spar_{i}")) {
+        if let Some(o) = c.get_game_object_mut(&pooled_name!("conductor_spar_", 64, i)) {
             o.position = (sx - o.size.0 * 0.5, sy - o.size.1 * 0.5);
             o.rotation = ang.to_degrees() + 90.0;
             // NO GLOW AT ALL, of any shape.

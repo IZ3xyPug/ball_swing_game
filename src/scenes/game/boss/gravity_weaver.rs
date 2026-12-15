@@ -685,8 +685,8 @@ pub(crate) fn tick_gravity_weaver(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let mut any_alive = false;
     let (tr, tg, tb) = WEAVER_SRGB;
     for (i, f) in frames.iter().enumerate() {
-        let part = format!("weaver_part_{i}");
-        let thread = format!("weaver_thread_{i}");
+        let part = pooled_name!("weaver_part_", 64, i);
+        let thread = pooled_name!("weaver_thread_", 64, i);
         let size = weaver_part_size(i);
         if !f.alive {
             c.clear_effect(&part);

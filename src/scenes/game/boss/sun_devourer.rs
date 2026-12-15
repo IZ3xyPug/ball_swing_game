@@ -18,7 +18,7 @@ pub(crate) fn tick_boss_weakpoints(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let bcx = boss_pos.0 + DEVOURER_BODY_SIZE * 0.5;
     let bcy = boss_pos.1 + DEVOURER_BODY_SIZE * 0.5;
     for (i, (ox, oy)) in BOSS_WEAKPOINT_OFFSETS.iter().enumerate() {
-        let id = format!("boss_weak_{i}");
+        let id = pooled_name!("boss_weak_", 64, i);
         let mut place = false;
         if let Some(obj) = c.get_game_object_mut(&id) {
             let r = BOSS_WEAKPOINT_R;
@@ -391,16 +391,11 @@ const GENERATOR_FLASH_TICKS: i32 = 18;
 /// teaches the objective without a word, and shows progress as the dome
 /// loses its lines one by one.
 pub(crate) fn tick_generator_tethers(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let (fighting, gens, hp, snap, flash) = {
-        let s = st.lock().unwrap();
-        (
-            s.boss_active && s.boss_spawned && s.boss_hp > 0,
-            s.boss_generators.clone(),
-            s.boss_generator_hp.clone(),
-            s.boss_generator_snap.clone(),
-            s.boss_generator_flash.clone(),
-        )
-    };
+    // Held for the whole tick and read in place (the canvas calls below never
+    // take it), rather than cloning four lists every tick.
+    let mut guard = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let fighting = guard.boss_active && guard.boss_spawned && guard.boss_hp > 0;
+    let (gens, hp, snap, flash) = (&guard.boss_generators, &guard.boss_generator_hp, &guard.boss_generator_snap, &guard.boss_generator_flash);
     let dome = c.get_game_object("boss").map(|o| (
         o.position.0 + DEVOURER_BODY_SIZE * 0.5,
         o.position.1 + DEVOURER_BODY_SIZE * 0.5,
@@ -409,8 +404,8 @@ pub(crate) fn tick_generator_tethers(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let dome_r = DEVOURER_BODY_SIZE * 1.5 * 0.5 * 0.92;
 
     for i in 0..BOSS_GENERATOR_COUNT {
-        let tether = format!("boss_gen_tether_{i}");
-        let gen_id = gens.get(i).cloned().unwrap_or_default();
+        let tether = pooled_name!("boss_gen_tether_", 64, i);
+        let gen_id = gens.get(i).map_or("", String::as_str);
         let alive = hp.get(i).copied().unwrap_or(0) > 0;
         let snapping = snap.get(i).copied().unwrap_or(0);
 
@@ -479,7 +474,6 @@ pub(crate) fn tick_generator_tethers(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
     }
 
-    let mut guard = st.lock().unwrap();
     let s = &mut *guard;
     for v in s.boss_generator_snap.iter_mut().chain(s.boss_generator_flash.iter_mut()) {
         *v = (*v - 1).max(0);

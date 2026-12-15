@@ -443,7 +443,7 @@ fn drive_lights(c: &mut Canvas, st: &Arc<Mutex<State>>, _px: f32, _py: f32, dark
         light.intensity = ECLIPSE_PLAYER_LIGHT_INTENSITY * (0.70 + 0.30 * fall);
     }
     for (i, (_, _, intensity)) in ECLIPSE_TRAIL_LIGHTS.iter().enumerate() {
-        if let Some(light) = c.get_light_mut(&format!("eclipse_trail_light_{i}")) {
+        if let Some(light) = c.get_light_mut(&pooled_name!("eclipse_trail_light_", 64, i)) {
             light.intensity = intensity * (0.70 + 0.30 * fall);
         }
     }
@@ -454,7 +454,7 @@ fn drive_lights(c: &mut Canvas, st: &Arc<Mutex<State>>, _px: f32, _py: f32, dark
     let well_i = ECLIPSE_GWELL_LIGHT_INTENSITY * fall;
     for i in 0..ECLIPSE_GWELL_LIGHT_COUNT {
         let vis = c
-            .get_game_object(&format!("gwell_{i}"))
+            .get_game_object(&pooled_name!("gwell_", 64, i))
             .map(|o| o.visible)
             .unwrap_or(false);
         let id = gwell_light_id(i);

@@ -137,6 +137,9 @@ pub struct DecorSlot {
     pub seen: bool,
 }
 
+/// Pooled decor objects: `DECOR_POOL` in front of the moving stars and as many behind.
+pub const DECOR_OBJECTS: usize = 8;
+
 #[derive(Clone)]
 pub struct State {
     pub px: f32, pub py: f32,
@@ -517,6 +520,10 @@ pub struct State {
     pub decor_next_at: f32,
     pub decor_last_kind: Option<usize>,
     pub decor_ticks: u32,
+    /// The image and tint each decor object was last given (front slots, then
+    /// their twins behind the stars), so an unchanged look is not set again
+    /// every tick.
+    pub decor_shown: [Option<(usize, [u8; 4])>; DECOR_OBJECTS],
     /// Flare Titan: flares so far this fight (telemetry).
     pub titan_flares: u32,
     /// Flare Titan: the player has taken Solar Charge from the current flare.

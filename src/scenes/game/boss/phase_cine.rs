@@ -417,7 +417,7 @@ pub(crate) fn tick_phase_cine(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 let segs = SERPENT_SEGMENTS + 2;
                 let i = (el / 7) as usize % segs;
                 // Head first: the last part index is the head.
-                let name = format!("serpent_part_{}", segs - 1 - i);
+                let name = pooled_name!("serpent_part_", 64, segs - 1 - i);
                 if let Some(at) = centre(c, &name) {
                     ring(c, st, at, 900.0, (0.4, 1.0, 0.6), true);
                 }

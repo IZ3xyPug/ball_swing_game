@@ -75,7 +75,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if !frozen { f.t = f.t.wrapping_add(1); }
     let rng = &mut { f.rng };
     let tau = std::f32::consts::TAU;
-    let core = c.get_game_object(&format!("magnetar_part_{MAGNETAR_CORE_IDX}")).filter(|o| o.visible)
+    let core = c.get_game_object(&pooled_name!("magnetar_part_", 64, MAGNETAR_CORE_IDX)).filter(|o| o.visible)
         .map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5))
         .or_else(|| c.get_game_object("boss").map(|o| (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5)));
 
@@ -84,7 +84,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if reroll { f.paths.clear(); }
     let mut any_live = false;
     for kk in 0..MAGNETAR_BEAMS {
-        let Some((pos, size, rot, vis)) = c.get_game_object(&format!("magnetar_beam_{kk}"))
+        let Some((pos, size, rot, vis)) = c.get_game_object(&pooled_name!("magnetar_beam_", 64, kk))
             .map(|o| (o.position, o.size, o.rotation, o.visible)) else { continue };
         if !vis { continue; }
         let d = (rot.to_radians().cos(), rot.to_radians().sin());

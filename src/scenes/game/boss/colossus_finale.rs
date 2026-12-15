@@ -362,7 +362,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         for (i, (fx, fy)) in EYES.iter().enumerate() {
             let at = (hx - hs * 0.5 + hs * fx, hy - hs * 0.5 + hs * fy);
             eye_pts[i] = at;
-            put(c, &format!("cf_eye_{i}"), &eye_img(), at, (es, es), 0.0, [255, 255, 255, (255.0 * ee) as u8]);
+            put(c, &pooled_name!("cf_eye_", 64, i), &eye_img(), at, (es, es), 0.0, [255, 255, 255, (255.0 * ee) as u8]);
         }
         let mid = ((eye_pts[0].0 + eye_pts[1].0) * 0.5, (eye_pts[0].1 + eye_pts[1].1) * 0.5);
         let sw = hs * (2.2 + 0.4 * beat);
@@ -503,7 +503,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     drop(m);
 
     for i in 0..EMBERS {
-        let n = format!("cf_ember_{i}");
+        let n = pooled_name!("cf_ember_", 64, i);
         match embers.get(i) {
             Some(p) if p.size < 0.0 => {
                 // A flame tongue: a tall soft dot, yellow at birth to red.
@@ -522,7 +522,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
     }
     for i in 0..ASH {
-        let n = format!("cf_ash_{i}");
+        let n = pooled_name!("cf_ash_", 64, i);
         match ash.get(i) {
             Some(p) => {
                 let k = p.life / p.max;
@@ -533,7 +533,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
     }
     for i in 0..DEBRIS {
-        let n = format!("cf_debris_{i}");
+        let n = pooled_name!("cf_debris_", 64, i);
         match debris.get(i) {
             Some(p) => {
                 let ang = p.vy.atan2(p.vx).to_degrees();
@@ -581,7 +581,7 @@ pub(crate) fn tick_colossus_finale(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
     // Detonations: fireballs with sparks, not flat discs.
     for i in 0..COLOSSUS_BEAM_EXPLODE_MAX_LIVE {
-        let n = format!("colossus_beam_explode_{i}");
+        let n = pooled_name!("colossus_beam_explode_", 64, i);
         let vis = c.get_game_object(&n).map_or(false, |o| o.visible);
         if vis {
             // Re-skinned only, never resized: the fight does not reset the

@@ -58,15 +58,18 @@ pub fn tick_vortex_fx(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let t = (c.get_i32("vortex_fx_t") + 1) % (3600 * 60);
     c.set_var("vortex_fx_t", t);
     let secs = t as f32 / 60.0;
-    let (live, timers, marked) = {
-        let s = st.lock().unwrap();
-        (s.space_blackhole_live.clone(), s.space_gwell_timers.clone(),
-         s.space_bh_teleport_fx.iter().map(|(id, _, _)| id.clone()).collect::<Vec<_>>())
+    // Read in place under the lock: this runs every frame in every scene.
+    let actives: [bool; SPACE_BLACKHOLE_POOL_SIZE] = {
+        let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::array::from_fn(|i| {
+            let id = pooled_name!("space_bh_", SPACE_BLACKHOLE_POOL_SIZE, i);
+            s.space_blackhole_live.iter().any(|live| *live == *id)
+                && !s.space_bh_teleport_fx.iter().any(|(marked, _, _)| *marked == *id)
+                && s.space_gwell_timers.iter().any(|(tid, _, on)| *tid == *id && *on)
+        })
     };
-    for i in 0..SPACE_BLACKHOLE_POOL_SIZE {
-        let id = format!("space_bh_{i}");
-        let active = live.contains(&id) && !marked.contains(&id)
-            && timers.iter().any(|(tid, _, on)| tid == &id && *on);
+    for (i, active) in actives.into_iter().enumerate() {
+        let id = pooled_name!("space_bh_", SPACE_BLACKHOLE_POOL_SIZE, i);
         match c.get_game_object(&id).filter(|o| o.visible && active).map(|o| o.size) {
             // Each its own phase, so neighbours do not turn in step.
             Some(size) => { crate::graphics::Quality::attach_soft_effect(c, &id, &Effect::Portal { style: 1, time: secs + i as f32 * 3.7, intensity: 1.0 }, EffectColor::WHITE, size); }
@@ -986,12 +989,11 @@ fn tick_space_planet_orbit_capture(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 // ── Planet pulse ──────────────────────────────────────────────────────────────
 
 fn tick_space_planet_pulse(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
-    let s = st.lock().unwrap();
-    let planet_data = s.space_planet_data.clone();
-    let bh_data     = s.space_blackhole_data.clone();
-    drop(s);
+    // Read in place under the lock (the canvas calls below never take it).
+    let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (planet_data, bh_data) = (&s.space_planet_data, &s.space_blackhole_data);
 
-    for (id, _gravity_r, _strength) in &planet_data {
+    for (id, _gravity_r, _strength) in planet_data {
         if let Some(obj) = c.get_game_object_mut(id) {
             let t = frame as f32 * 0.018;
             let pulse = 0.82 + 0.18 * ((t.sin() + 1.0) * 0.5);
@@ -1006,7 +1008,7 @@ fn tick_space_planet_pulse(c: &mut Canvas, st: &Arc<Mutex<State>>, frame: u32) {
     }
 
     // Black holes: subtle swirl — slightly rotate their position (visual-only spin)
-    for (id, _gravity_r, _strength) in &bh_data {
+    for (id, _gravity_r, _strength) in bh_data {
         if let Some(obj) = c.get_game_object_mut(id) {
             obj.rotation = (obj.rotation + 0.12).rem_euclid(360.0);
         }
@@ -1465,10 +1467,11 @@ fn tick_space_oxygen_pickups(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let s = st.lock().unwrap();
         (s.px, s.py)
     };
-    let live: Vec<String> = st.lock().unwrap().space_oxygen_pickup_live.clone();
-    if live.is_empty() {
-        return;
-    }
+    let live: Vec<String> = {
+        let s = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if s.space_oxygen_pickup_live.is_empty() { return; }
+        s.space_oxygen_pickup_live.clone()
+    };
     let mut collect: Vec<String> = Vec::new();
     let mut cull: Vec<String> = Vec::new();
     let cutoff = px - VW * 3.0;
@@ -1585,12 +1588,14 @@ fn spawn_space_blackholes(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 // ── Gravity well tick (space zone) ───────────────────────────────────────────
 
 fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let mut s = st.lock().unwrap();
+    let mut guard = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Split borrows of the one state, read in place rather than cloned every tick.
+    let s = &mut *guard;
     let mut toggle_ids: Vec<(String, bool)> = Vec::new();
-    let marker_ids: Vec<String> = s.space_bh_teleport_fx.iter().map(|(id, _, _)| id.clone()).collect();
+    let marker_fx = &s.space_bh_teleport_fx;
 
-    for (id, remaining, active) in s.space_gwell_timers.iter_mut() {
-        if marker_ids.iter().any(|mid| mid == id) {
+    for (id, remaining, active) in &mut s.space_gwell_timers {
+        if marker_fx.iter().any(|(mid, _, _)| mid == id) {
             continue;
         }
         if *remaining > 0 { *remaining -= 1; }
@@ -1601,9 +1606,7 @@ fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
     }
 
-    let timers = s.space_gwell_timers.clone();
-    let bh_data = s.space_blackhole_data.clone();
-    drop(s);
+    let (timers, bh_data) = (&s.space_gwell_timers, &s.space_blackhole_data);
 
     for (id, now_active) in &toggle_ids {
         if let Some(obj) = c.get_game_object_mut(id) {
@@ -1623,8 +1626,8 @@ fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     }
 
     // Pulse active wells
-    for (id, _, active) in &timers {
-        if !active || marker_ids.iter().any(|mid| mid == id) { continue; }
+    for (id, _, active) in timers {
+        if !active || marker_fx.iter().any(|(mid, _, _)| mid == id) { continue; }
         if let Some(obj) = c.get_game_object_mut(id) {
             obj.rotation = (obj.rotation + 0.08).rem_euclid(360.0);
         }
@@ -1632,24 +1635,18 @@ fn tick_space_gwells(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 }
 
 fn tick_space_blackhole_teleport(c: &mut Canvas, st: &Arc<Mutex<State>>) {
-    let (hooked, stasis, px, py, bh_data, timers, marker_ids) = {
-        let s = st.lock().unwrap();
-        (
-            s.hooked,
-            s.space_stasis_active,
-            s.px,
-            s.py,
-            s.space_blackhole_data.clone(),
-            s.space_gwell_timers.clone(),
-            s.space_bh_teleport_fx.iter().map(|(id, _, _)| id.clone()).collect::<Vec<_>>(),
-        )
-    };
+    let guard = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (hooked, stasis, px, py) = (guard.hooked, guard.space_stasis_active, guard.px, guard.py);
+    let state_now = if !hooked && !stasis { Some(guard) } else { drop(guard); None };
 
-    if !hooked && !stasis {
+    // The well lists are read in place, not cloned every tick; the lock is
+    // let go before the teleport takes it again.
+    if let Some(s) = state_now {
         let mut trigger_id: Option<String> = None;
         let mut trigger_core_r = SPACE_BLACKHOLE_RADIUS_MIN;
-        for (id, core_r, _strength) in &bh_data {
-            if marker_ids.iter().any(|mid| mid == id) {
+        let (bh_data, timers, marker_fx) = (&s.space_blackhole_data, &s.space_gwell_timers, &s.space_bh_teleport_fx);
+        for (id, core_r, _strength) in bh_data {
+            if marker_fx.iter().any(|(mid, _, _)| mid == id) {
                 continue;
             }
             let is_active = timers
@@ -1675,6 +1672,7 @@ fn tick_space_blackhole_teleport(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 break;
             }
         }
+        drop(s);
 
         if let Some(hit_id) = trigger_id {
             let (tx, ty, nvx, nvy, cam_x, cam_y) = {

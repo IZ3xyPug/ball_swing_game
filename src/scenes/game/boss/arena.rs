@@ -1299,7 +1299,7 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if let Some(obj) = c.get_game_object_mut("boss_name_text") { obj.visible = active; }
         if let Some(obj) = c.get_game_object_mut("boss_off_arrow") { obj.visible = false; }
         for i in 0..BOSS_GENERATOR_COUNT {
-            if let Some(obj) = c.get_game_object_mut(&format!("gen_arrow_{i}")) { obj.visible = false; }
+            if let Some(obj) = c.get_game_object_mut(&pooled_name!("gen_arrow_", 64, i)) { obj.visible = false; }
         }
         return;
     }
@@ -1324,9 +1324,9 @@ pub(crate) fn tick_boss_indicators(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     // generator is still alive to destroy.
     let show_gens = buff > 0 && !gens_down;
     for i in 0..BOSS_GENERATOR_COUNT {
-        let id = format!("gen_arrow_{i}");
+        let id = pooled_name!("gen_arrow_", 64, i);
         if show_gens {
-            if let Some(gen) = c.get_game_object(&format!("boss_gen_{i}")) {
+            if let Some(gen) = c.get_game_object(&pooled_name!("boss_gen_", 64, i)) {
                 let gw = BOSS_GENERATOR_R * 2.0;
                 place_off_arrow(c, &id, gen.position.0 + gw * 0.5, gen.position.1 + gw * 0.5, cleft, ctop, zoom);
             } else if let Some(obj) = c.get_game_object_mut(&id) {

@@ -166,7 +166,11 @@ pub(crate) fn beam_shot_len() -> u32 {
 /// by its own midpoint is enough.
 pub(crate) fn draw_beam_strip(c: &mut Canvas, prefix: &str, pts: &[(f32, f32)], thickness: f32) {
     for i in 0..COLOSSUS_BEAM_SEGMENTS {
-        let name = format!("{prefix}_{i}");
+        let name = match prefix {
+            "colossus_beam_core" => pooled_name!("colossus_beam_core_", COLOSSUS_BEAM_SEGMENTS, i),
+            "colossus_beam_tel" => pooled_name!("colossus_beam_tel_", COLOSSUS_BEAM_SEGMENTS, i),
+            _ => std::borrow::Cow::Owned(format!("{prefix}_{i}")),
+        };
         let Some(seg) = pts.get(i).zip(pts.get(i + 1)) else {
             if let Some(obj) = c.get_game_object_mut(&name) { obj.visible = false; }
             continue;
@@ -191,7 +195,12 @@ pub(crate) fn draw_beam_strip(c: &mut Canvas, prefix: &str, pts: &[(f32, f32)], 
 /// Hide every segment of a beam strip pool.
 pub(crate) fn hide_beam_strip(c: &mut Canvas, prefix: &str) {
     for i in 0..COLOSSUS_BEAM_SEGMENTS {
-        if let Some(obj) = c.get_game_object_mut(&format!("{prefix}_{i}")) {
+        let name = match prefix {
+            "colossus_beam_core" => pooled_name!("colossus_beam_core_", COLOSSUS_BEAM_SEGMENTS, i),
+            "colossus_beam_tel" => pooled_name!("colossus_beam_tel_", COLOSSUS_BEAM_SEGMENTS, i),
+            _ => std::borrow::Cow::Owned(format!("{prefix}_{i}")),
+        };
+        if let Some(obj) = c.get_game_object_mut(&name) {
             obj.visible = false;
         }
     }

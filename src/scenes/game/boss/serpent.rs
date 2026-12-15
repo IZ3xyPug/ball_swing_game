@@ -679,7 +679,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         (((t * 0.12).sin() * 0.5 + 0.5) * (SERPENT_GOLD_STEPS - 1) as f32).round() as u8
     };
     for piece in &pieces {
-        let name = format!("serpent_part_{}", piece.idx);
+        let name = pooled_name!("serpent_part_", 64, piece.idx);
         let seam_step = (piece.seam * crate::images::SERPENT_SEAM_STEPS as f32).round() as u32;
         // Generated art for the head and the body; the tail keeps its drawn
         // version, which animates its seam as it detaches and so cannot be a
@@ -742,7 +742,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let total = { st.lock().unwrap().boss_parts.len() };
         for i in 0..total {
             if live.contains(&i) { continue; }
-            let name = format!("serpent_part_{i}");
+            let name = pooled_name!("serpent_part_", 64, i);
             c.clear_effect(&name);
             if let Some(obj) = c.get_game_object_mut(&name) { obj.visible = false; }
         }
@@ -806,7 +806,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                     // and the curve shows no seams.
                     let len = len + thick * 0.35;
                     let mid = ((p0.0 + p1.0) * 0.5, (p0.1 + p1.1) * 0.5);
-                    if let Some(obj) = c.get_game_object_mut(&format!("serpent_link_{used}")) {
+                    if let Some(obj) = c.get_game_object_mut(&pooled_name!("serpent_link_", 64, used)) {
                         obj.size = (len, thick);
                         obj.position = (mid.0 - len * 0.5, mid.1 - thick * 0.5);
                         obj.rotation = dy.atan2(dx).to_degrees();
@@ -817,7 +817,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
         for i in used..SERPENT_LINK_POOL {
-            if let Some(obj) = c.get_game_object_mut(&format!("serpent_link_{i}")) { obj.visible = false; }
+            if let Some(obj) = c.get_game_object_mut(&pooled_name!("serpent_link_", 64, i)) { obj.visible = false; }
         }
     }
 
@@ -883,7 +883,7 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                 });
             let at = (pos.0 + normal.0 * r, pos.1 + normal.1 * r);
             crate::scenes::game::boss::common::land_hit(
-                c, st, &format!("serpent_part_{idx}"), at, size * 0.6,
+                c, st, &pooled_name!("serpent_part_", 64, idx), at, size * 0.6,
                 SERPENT_MARKER_VULNERABLE_RGB, normal);
             if killed {
                 // A section destroyed: the player is thrown clear, off the
@@ -972,8 +972,8 @@ pub(crate) fn tick_serpent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     let dead = { let s = st.lock().unwrap(); s.boss_parts.iter().all(|p| !p.alive) };
     if dead {
         for i in 0..pieces.len().max(SERPENT_SEGMENTS + 2) {
-            c.clear_effect(&format!("serpent_part_{i}"));
-            if let Some(obj) = c.get_game_object_mut(&format!("serpent_part_{i}")) {
+            c.clear_effect(&pooled_name!("serpent_part_", 64, i));
+            if let Some(obj) = c.get_game_object_mut(&pooled_name!("serpent_part_", 64, i)) {
                 obj.visible = false;
             }
         }

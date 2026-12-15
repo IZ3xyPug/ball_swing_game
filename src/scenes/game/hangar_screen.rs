@@ -270,7 +270,21 @@ fn box_blur(buf: &mut [[f32; 3]], w: usize, h: usize, r: usize) {
 /// The loop's frames, drawn once (on the hangar's warm-up thread).
 pub fn frames() -> &'static Vec<Arc<image::RgbaImage>> {
     static F: OnceLock<Vec<Arc<image::RgbaImage>>> = OnceLock::new();
-    F.get_or_init(|| (0..FRAMES).map(|i| Arc::new(draw(i as f32 / FRAMES as f32))).collect())
+    F.get_or_init(|| (0..FRAMES).map(ScreenLoop::frame).collect())
+}
+
+/// The screen loop frame by frame, so the web's warm-up can draw one frame
+/// per background job instead of all of them in one.
+pub struct ScreenLoop;
+
+impl ScreenLoop {
+    /// Frame `index` of the loop, drawn once by whichever caller asks first.
+    pub fn frame(index: usize) -> Arc<image::RgbaImage> {
+        static DRAWN: OnceLock<Vec<OnceLock<Arc<image::RgbaImage>>>> = OnceLock::new();
+        let drawn = DRAWN.get_or_init(|| (0..FRAMES).map(|_| OnceLock::new()).collect());
+        let paint = || Arc::new(draw(index as f32 / FRAMES as f32));
+        drawn.get(index).map_or_else(paint, |cell| cell.get_or_init(paint).clone())
+    }
 }
 
 #[cfg(test)]

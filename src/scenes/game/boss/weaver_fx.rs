@@ -67,7 +67,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             f.made = false;
             f.glints.clear(c); f.dust.clear(c);
             k::hide(c, "wfx_loom_glow");
-            for i in 0..SHEATHS { k::hide(c, &format!("wfx_sheath_{i}")); }
+            for i in 0..SHEATHS { k::hide(c, &pooled_name!("wfx_sheath_", 64, i)); }
         }
         f.last_flips = u32::MAX;
         return;
@@ -75,7 +75,7 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
     if !f.made {
         f.made = true;
         k::ensure(c, "wfx_loom_glow", 19);
-        for i in 0..SHEATHS { k::ensure(c, &format!("wfx_sheath_{i}"), 19); }
+        for i in 0..SHEATHS { k::ensure(c, &pooled_name!("wfx_sheath_", 64, i), 19); }
     }
     if !frozen { f.t = f.t.wrapping_add(1); }
     let t = f.t as f32;
@@ -88,10 +88,10 @@ pub(crate) fn tick(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         if kind != 1 || sheaths >= SHEATHS { continue; }
         let tip = (from.0 + d.0 * len, from.1 + d.1 * len);
         let a = (170.0 + 50.0 * (t * 0.6).sin()) as u8;
-        k::strip(c, &format!("wfx_sheath_{sheaths}"), &k::glow_band(), from, tip, WEAVER_THREAD_W * 3.2, [255, 235, 180, a]);
+        k::strip(c, &pooled_name!("wfx_sheath_", 64, sheaths), &k::glow_band(), from, tip, WEAVER_THREAD_W * 3.2, [255, 235, 180, a]);
         sheaths += 1;
     }
-    for i in sheaths..SHEATHS { k::hide(c, &format!("wfx_sheath_{i}")); }
+    for i in sheaths..SHEATHS { k::hide(c, &pooled_name!("wfx_sheath_", 64, i)); }
     if !frozen {
         for &(from, d, len, kind) in &threads {
             let n = (-d.1, d.0);

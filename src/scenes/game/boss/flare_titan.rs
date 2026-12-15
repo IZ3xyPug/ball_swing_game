@@ -795,14 +795,14 @@ pub(crate) fn tick_flare_titan(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         None
     };
     for (i, f) in frames.iter().enumerate() {
-        let part = format!("titan_part_{i}");
-        let arc_id = format!("titan_arc_{i}");
-        let zone_id = format!("titan_zone_{i}");
+        let part = pooled_name!("titan_part_", 64, i);
+        let arc_id = pooled_name!("titan_arc_", 64, i);
+        let zone_id = pooled_name!("titan_zone_", 64, i);
         let size = titan_part_size(i);
         if !f.alive {
             c.clear_effect(&part);
             crate::scenes::game::fx::clear_windup(c, &part);
-            let ids: &[&String] = if f.ghost { &[&part] } else { &[&part, &arc_id, &zone_id] };
+            let ids: &[&str] = if f.ghost { &[&part] } else { &[&part, &arc_id, &zone_id] };
             for id in ids {
                 c.clear_effect(id);
                 if let Some(o) = c.get_game_object_mut(id) { o.visible = false; }

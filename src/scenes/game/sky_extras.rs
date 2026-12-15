@@ -148,15 +148,15 @@ pub fn prewarm() {
 const FLASHES: usize = 4;
 const METEORS: usize = 16;
 
-fn flash_id(i: usize) -> String { format!("wx_flash_{i}") }
-fn meteor_id(i: usize) -> String { format!("ev_meteor_{i}") }
+fn flash_id(i: usize) -> std::borrow::Cow<'static, str> { pooled_name!("wx_flash_", FLASHES, i) }
+fn meteor_id(i: usize) -> std::borrow::Cow<'static, str> { pooled_name!("ev_meteor_", METEORS, i) }
 const EYE_ID: &str = "wx_eye";
 
 /// The objects, for the scene builder: over the sky, behind the world.
 pub fn objects(ctx: &mut Context) -> Vec<(String, GameObject)> {
     let mut ids = vec![EYE_ID.to_string()];
-    ids.extend((0..FLASHES).map(flash_id));
-    ids.extend((0..METEORS).map(meteor_id));
+    ids.extend((0..FLASHES).map(|i| flash_id(i).into_owned()));
+    ids.extend((0..METEORS).map(|i| meteor_id(i).into_owned()));
     ids.into_iter().map(|id| {
         let mut o = GameObject::new_rect(ctx, id.clone(),
             Some(Image { recolor: None, shape: ShapeType::Rectangle(0.0, (8.0, 8.0), 0.0), image: crate::images::solid(0, 0, 0, 0).into(), color: None }),

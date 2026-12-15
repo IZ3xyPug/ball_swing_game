@@ -161,7 +161,7 @@ pub(crate) fn tick_core_vent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     if !venting {
         for i in 0..COLOSSUS_VENT_SPOKES {
-            if let Some(obj) = c.get_game_object_mut(&format!("colossus_vent_{i}")) {
+            if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_vent_", 64, i)) {
                 obj.visible = false;
             }
         }
@@ -186,7 +186,7 @@ pub(crate) fn tick_core_vent(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         let tip = (tx + dx * COLOSSUS_VENT_LENGTH, ty + dy * COLOSSUS_VENT_LENGTH);
         let mid = (tx + dx * half, ty + dy * half);
 
-        if let Some(obj) = c.get_game_object_mut(&format!("colossus_vent_{i}")) {
+        if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_vent_", 64, i)) {
             obj.size = (COLOSSUS_VENT_LENGTH, COLOSSUS_VENT_THICKNESS);
             obj.rotation = deg;
             obj.position = (mid.0 - COLOSSUS_VENT_LENGTH * 0.5, mid.1 - COLOSSUS_VENT_THICKNESS * 0.5);
@@ -1174,7 +1174,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
                         // in the Colossus's own vulnerable colour.
                         let at = (sx + normal.0 * hit_r, sy + normal.1 * hit_r);
                         crate::scenes::game::boss::common::land_hit(
-                            c, st, &format!("colossus_part_{idx}"), at, part_size * 0.5,
+                            c, st, &pooled_name!("colossus_part_", 64, idx), at, part_size * 0.5,
                             COLOSSUS_MARKER_VULNERABLE_RGB, normal);
                     }
                 } else if !f.weak_open {
@@ -1194,7 +1194,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
 
         // Part body (composite silhouette, sized to the part).
-        if let Some(obj) = c.get_game_object_mut(&format!("colossus_part_{idx}")) {            if f.alive {
+        if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_part_", 64, idx)) {            if f.alive {
                 let (sx, sy) = (bcx + f.offset.0, bcy + f.offset.1);
                 let half = part_size * 0.5;
                 obj.size = (part_size, part_size);
@@ -1262,7 +1262,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         // Attach or clear the marker OUTSIDE the object borrow above: both
         // take `&mut Canvas`, and the effect helpers look the object up again.
         {
-            let name = format!("colossus_part_{idx}");
+            let name = pooled_name!("colossus_part_", 64, idx);
             let part_wh = (part_size, part_size);
             // State, always shown while the part lives: the shield, the open
             // burn (in the vent's hot colour while the chest is open), or a
@@ -1329,7 +1329,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
         let mut lane: Option<(f32, f32, f32)> = None;
-        if let Some(obj) = c.get_game_object_mut(&format!("colossus_path_{idx}")) {
+        if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_path_", 64, idx)) {
             if f.alive && f.path_visible && f.id != "head" {
                 let (ax, ay) = f.path_start;
                 let (bx, by) = f.zone_pos;
@@ -1357,7 +1357,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         }
         // Outside the borrow: the effect helpers take `&mut Canvas` too.
         {
-            let name = format!("colossus_path_{idx}");
+            let name = pooled_name!("colossus_path_", 64, idx);
             match lane {
                 Some((len, th, progress)) => {
                     c.attach_effect(
@@ -1414,7 +1414,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
         // `(diameter, progress)`: the DANGER ZONE ring closes onto the strike
         // disc as the wind-up runs, and flashes at 1.0 — the hit landing.
         let mut impact: Option<(f32, f32)> = None;
-        if let Some(obj) = c.get_game_object_mut(&format!("colossus_zone_{idx}")) {
+        if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_zone_", 64, idx)) {
             if f.id == "head" {
                 // Head: a small targeting reticle that runs the course of the
                 // path line just ahead of the beam. During the telegraph the
@@ -1453,7 +1453,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
             }
         }
         {
-            let name = format!("colossus_zone_{idx}");
+            let name = pooled_name!("colossus_zone_", 64, idx);
             match impact {
                 // Drawn 1.6x the strike so the ring has room to close from;
                 // the strike disc itself is the inner 62% of that.
@@ -1561,7 +1561,7 @@ pub(crate) fn tick_multi_part_boss(c: &mut Canvas, st: &Arc<Mutex<State>>) {
 
     // Hide the visuals of any destroyed/leashed parts.
     for idx in 0..frames.len() {
-        if let Some(obj) = c.get_game_object_mut(&format!("colossus_part_{idx}")) {
+        if let Some(obj) = c.get_game_object_mut(&pooled_name!("colossus_part_", 64, idx)) {
             if !frames[idx].alive {
                 obj.visible = false;
             }
@@ -1638,14 +1638,14 @@ pub(crate) fn tick_colossus_plumes(c: &mut Canvas) {
     let mut prev = PREV.lock().unwrap_or_else(|e| e.into_inner());
 
     for idx in 0..4usize {
-        let part = c.get_game_object(&format!("colossus_part_{idx}"))
+        let part = c.get_game_object(&pooled_name!("colossus_part_", 64, idx))
             .filter(|o| o.visible)
             .map(|o| (
                 (o.position.0 + o.size.0 * 0.5, o.position.1 + o.size.1 * 0.5),
                 o.size.0,
                 o.rotation,
             ));
-        let plume = format!("colossus_plume_{idx}");
+        let plume = pooled_name!("colossus_plume_", 64, idx);
         let Some((centre, size, rot_deg)) = part else {
             if let Some(obj) = c.get_game_object_mut(&plume) { obj.visible = false; }
             c.clear_effect(&plume);
