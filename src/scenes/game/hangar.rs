@@ -1374,6 +1374,31 @@ struct Frame { x0: f32, y0: f32, w: f32, h: f32, len: f32, scale: f32 }
 #[derive(Clone, Copy)]
 enum Stage { Spots(usize), Blur { sweep: usize, line: usize }, Compose(usize) }
 
+/// The right to draw a station piece in steps. A piece being drawn holds ~50 MB of working
+/// buffers, and the web's stepped jobs take turns, so ~40 pieces started together held them
+/// all at once (a 1.9 GB peak on the web, which never gives memory back). One at a time keeps
+/// a single piece's buffers.
+struct PieceTurn;
+
+impl PieceTurn {
+    fn taken() -> &'static std::sync::atomic::AtomicBool {
+        static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        &TAKEN
+    }
+
+    /// The turn, unless another piece has it.
+    fn take() -> Option<Self> {
+        let ordering = std::sync::atomic::Ordering::AcqRel;
+        Self::taken().compare_exchange(false, true, ordering, std::sync::atomic::Ordering::Acquire).is_ok().then(|| Self)
+    }
+}
+
+impl Drop for PieceTurn {
+    fn drop(&mut self) {
+        Self::taken().store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// A piece's picture made a slice at a time: the station sampled, its light blurred twice small
 /// and twice wide, then lit and written. Steps stop at a deadline, so the web builds a piece over
 /// many frames: whole, one held a frame for ~27 ms on an M4 and several times that on a phone,
@@ -1731,7 +1756,8 @@ impl Piece {
     /// `still_wanted` turns it down first.
     fn build_in_steps(self, still_wanted: impl Fn() -> bool + Send + 'static) {
         crate::web_steps::WebSteps::run("hangar_piece", move || {
-            let mut rendering: Option<Rendering> = None;
+            // Held only while this piece is being drawn, and let go when the job ends.
+            let mut rendering: Option<(PieceTurn, Rendering)> = None;
             move || {
                 if Self::store().contains_key(&self) || !still_wanted() {
                     return true;
@@ -1744,11 +1770,15 @@ impl Piece {
                     let _ = self.built();
                     return true;
                 };
-                let working = rendering.get_or_insert_with(|| Rendering::new(self, frame));
+                if rendering.is_none() {
+                    let Some(turn) = PieceTurn::take() else { return false };
+                    rendering = Some((turn, Rendering::new(self, frame)));
+                }
+                let Some((_, working)) = rendering.as_mut() else { return false };
                 if !working.step(&crate::web_steps::WebSteps::deadline()) {
                     return false;
                 }
-                if let Some(done) = rendering.take() {
+                if let Some((_turn, done)) = rendering.take() {
                     Self::store().entry(self).or_insert_with(|| Arc::new(done.img));
                 }
                 true
@@ -2133,7 +2163,18 @@ mod tests {
 
 #[cfg(test)]
 mod stepped_piece_tests {
-    use super::{Piece, Rendering};
+    use super::{Piece, PieceTurn, Rendering};
+
+    /// One piece is drawn at a time: a second piece waits until the first lets its turn go,
+    /// and a refused claim leaves the turn where it was.
+    #[test]
+    fn only_one_piece_is_drawn_at_a_time() {
+        let first = PieceTurn::take().expect("nothing holds the turn yet");
+        assert!(PieceTurn::take().is_none(), "a second piece took the turn while the first held it");
+        assert!(PieceTurn::take().is_none(), "a refused claim let the turn go");
+        drop(first);
+        assert!(PieceTurn::take().is_some(), "the turn was not let go");
+    }
 
     /// A piece made in the shortest steps the web takes (one row or line per step) is the same
     /// picture, pixel for pixel, as the piece made in one go.
