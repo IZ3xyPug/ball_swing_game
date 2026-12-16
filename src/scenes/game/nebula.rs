@@ -340,6 +340,9 @@ pub fn tick_nebula(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut NebulaTick) {
     // Mapped as if stretched to the rect, the star overlay sat 12-15 px below the sky's own
     // stars: every star over the nebula had a twin just above it.
     let fit = (w / VW).max(h / VH);
+    // Picture rows cropped off each end: the extension reaches down over them, or the strip
+    // between its edge and the picture's visible edge showed black once the sky sank.
+    let cropped_rows = ((VH - h / fit) / 2.0).max(0.0);
     let (x, y, w) = (x + (w - VW * fit) / 2.0, y + (h - VH * fit) / 2.0, VW * fit);
     let (sx, sy) = (fit, fit);
     // A sky-image row range mapped to the screen. Flipped, the sky image is
@@ -350,7 +353,7 @@ pub fn tick_nebula(c: &mut Canvas, st: &Arc<Mutex<State>>, t: &mut NebulaTick) {
 
     let (_, star_rows_end, _) = star_rows(VH as u32);
     let overlay_rows = star_rows_end as f32;
-    let (ey, eh) = rows(-EXT_ROWS, 0.0);
+    let (ey, eh) = rows(-EXT_ROWS, cropped_rows);
     place(c, EXT_ID, (x, ey, w, eh), !no_sky);
     let (sy_, sh) = rows(-overlay_rows, 0.0);
     place(c, EXT_STARS_ID, (x, sy_, w, sh), !no_sky && !dark_sky);
